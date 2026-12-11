@@ -76,8 +76,11 @@ try {
   const page = context.pages()[0];
   await page.goto(`${origin}/TeacherChris/teach/`);
   await page.locator("#students button").first().waitFor();
-  await page.getByRole("button", { name: "Start or join a call" }).click();
+  await page.getByRole("button", { name: "Start a call" }).click();
   await page.frameLocator("#meet").getByText("Call fixture").waitFor();
+  const invite = await page.locator("#meet-link").getAttribute("href");
+  assert.match(invite, /^https:\/\/meet\.livekit\.io\/rooms\/[a-f0-9-]{36}$/);
+  assert.equal(await page.locator("#meet").getAttribute("src"), invite);
   await page.frameLocator("#meet").locator("body").evaluate(body => { body.dataset.callAlive = "yes"; });
 
   const original = await page.locator("#class-picker").inputValue();

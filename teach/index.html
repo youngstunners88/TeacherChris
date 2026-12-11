@@ -16,8 +16,10 @@
     <section class="call" aria-label="LiveKit call">
       <div class="call-bar">
         <strong>LiveKit Meet</strong>
-        <button id="open-meet" type="button">Start or join a call</button>
-        <a href="https://meet.livekit.io/" target="_blank" rel="noopener noreferrer">Open Meet in a separate tab</a>
+        <button id="open-meet" type="button">Start a call</button>
+        <button id="copy-invite" type="button" hidden>Copy invite</button>
+        <a id="meet-link" target="_blank" rel="noopener noreferrer" hidden>Open call in a separate tab</a>
+        <span id="call-status" role="status"></span>
       </div>
       <iframe id="meet" title="LiveKit Meet" allow="camera https://meet.livekit.io; microphone https://meet.livekit.io; display-capture https://meet.livekit.io; autoplay https://meet.livekit.io; fullscreen https://meet.livekit.io" allowfullscreen hidden></iframe>
     </section>

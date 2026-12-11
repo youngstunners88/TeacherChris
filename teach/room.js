@@ -181,8 +181,26 @@ acknowledge.addEventListener("click", () => attempt(() => {
 
 find("#open-meet").addEventListener("click", event => {
   const meet = find("#meet");
-  meet.src = "https://meet.livekit.io/";
+  const link = find("#meet-link");
+  const copy = find("#copy-invite");
+  const invite = new URL(`/rooms/${crypto.randomUUID()}`, "https://meet.livekit.io");
+  link.href = invite.href;
+  meet.src = invite.href;
   meet.hidden = false;
+  link.hidden = false;
+  copy.hidden = false;
   event.target.hidden = true;
-  find(".call-bar a").focus();
+  copy.focus();
+});
+
+find("#copy-invite").addEventListener("click", async () => {
+  const link = find("#meet-link");
+  const message = find("#call-status");
+  try {
+    await navigator.clipboard.writeText(link.href);
+    message.textContent = "Invite copied.";
+  } catch {
+    message.textContent = "Copy the link from the separate call tab.";
+    link.focus();
+  }
 });

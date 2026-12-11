@@ -3,10 +3,10 @@
 The [teaching room](https://youngstunners88.github.io/TeacherChris/teach/) puts a Rewards toolbar beside LiveKit Meet. The existing portfolio stays at the site root.
 
 1. Open the teaching room in the browser profile you use for Rewards on GitHub Pages.
-2. Select a Rewards class and start or join a call in LiveKit Meet. Share the Meet invite with students.
+2. Select a Rewards class, click **Start a call**, and join in LiveKit Meet. Use **Copy invite** to share the call with students.
 3. Select a student, then tap **+1**, **+2**, **+3**, **+5**, or **Warning**. When the dance break is ready, take the break and click **Done with the break · Start next goal**.
 
-The class meter updates with each action. **Open full Rewards** shows the original Rewards interface. If your browser blocks embedded camera or microphone access, use **Open Meet in a separate tab** and arrange the windows side by side. Use the Meet link for student video access. The teaching-room URL provides teacher controls using the current browser's Rewards data.
+The class meter updates with each action. **Open full Rewards** shows the original Rewards interface. If your browser blocks embedded camera or microphone access, use **Open call in a separate tab** and arrange the windows side by side. Use the Meet link for student video access. The teaching-room URL provides teacher controls using the current browser's Rewards data.
 
 The room loads the existing Rewards deployment from the same GitHub Pages origin. The adapter calls the deployed app's actions in its own frame. Local storage, migrations, and cloud sync stay in Rewards. Data stored under a different origin, such as an Electron app or a custom host, is available here only through the existing sync or backup/restore. Use one teacher session per class during the lesson to avoid concurrent updates colliding under Rewards' existing merge behavior.
 
