@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teaching room · Teacher Chris</title>
+  <link rel="stylesheet" href="./room.css">
+  <script type="module" src="./room.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Teaching room</h1>
+    <label>Rewards class <select id="class-picker" disabled></select></label>
+  </header>
+  <main>
+    <section class="call" aria-label="LiveKit call">
+      <div class="call-bar">
+        <strong>LiveKit Meet</strong>
+        <button id="open-meet" type="button">Start or join a call</button>
+        <a href="https://meet.livekit.io/" target="_blank" rel="noopener noreferrer">Open Meet in a separate tab</a>
+      </div>
+      <iframe id="meet" title="LiveKit Meet" allow="camera https://meet.livekit.io; microphone https://meet.livekit.io; display-capture https://meet.livekit.io; autoplay https://meet.livekit.io; fullscreen https://meet.livekit.io" allowfullscreen hidden></iframe>
+    </section>
+    <aside aria-label="Classroom rewards">
+      <section class="goal" aria-labelledby="goal-title">
+        <h2 id="goal-title">Dance break</h2>
+        <progress id="goal-progress" aria-labelledby="goal-title" max="1" value="0"></progress>
+        <p id="goal-count">Waiting for Rewards…</p>
+        <button id="acknowledge" type="button" hidden>Done with the break · Start next goal</button>
+      </section>
+      <section class="toolbar" aria-labelledby="tools-title">
+        <h2 id="tools-title">Award students</h2>
+        <div id="students" class="students" aria-label="Students"></div>
+        <div class="actions" id="actions" aria-label="Point awards and warning">
+          <button type="button" data-amount="1" disabled>+1</button>
+          <button type="button" data-amount="2" disabled>+2</button>
+          <button type="button" data-amount="3" disabled>+3</button>
+          <button type="button" data-amount="5" disabled>+5</button>
+          <button type="button" id="warning" disabled>Warning</button>
+        </div>
+        <p id="status" role="status">Loading Rewards…</p>
+      </section>
+      <details id="full-rewards">
+        <summary>Open full Rewards</summary>
+        <iframe id="rewards" title="Rewards" src="/Rewards/"></iframe>
+      </details>
+    </aside>
+  </main>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "teacherchris-rewards-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node smoke.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "playwright-core": "1.66.0",
+    "zod": "^4.0.0"
+  }
+}
