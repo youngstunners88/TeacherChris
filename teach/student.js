@@ -1,4 +1,4 @@
-import { mountClassroom } from "./classroom.js";
+import { mountClassroom } from "./classroom.js?v=5";
 
 const classroom = mountClassroom(document.querySelector("#classroom"), "student");
 const params = new URLSearchParams(location.hash.slice(1));

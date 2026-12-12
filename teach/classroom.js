@@ -77,6 +77,7 @@ export function mountClassroom(host, role) {
   let connected = false;
   let outbound = Promise.resolve();
   let needsSnapshot = false;
+  let awaitingSnapshot = false;
   let peerSync;
   const otherRole = role === "teacher" ? "student" : "teacher";
 
@@ -95,15 +96,23 @@ export function mountClassroom(host, role) {
 
   const board = mountBoard(find("[data-board]"), edits => send("tc.board", edits));
 
-  function sync() {
-    send("tc.board", board.snapshot());
+  function sync(topic = "tc.board") {
+    send(topic, board.snapshot());
     if (role === "teacher") send("tc.goal", goal ?? null);
+  }
+
+  function requestSnapshot() {
+    if (awaitingSnapshot) send("tc.sync", null);
   }
 
   function syncPeer() {
     sync();
+    // A seat replacement can preserve the same identity on the other browser.
+    // Request a snapshot even if that browser never sees ParticipantConnected.
+    awaitingSnapshot = true;
+    requestSnapshot();
     clearTimeout(peerSync);
-    peerSync = setTimeout(sync, 1400);
+    peerSync = setTimeout(requestSnapshot, 1400);
   }
 
   window.setInterval(() => {
@@ -112,6 +121,7 @@ export function mountClassroom(host, role) {
       needsSnapshot = false;
       sync();
     }
+    requestSnapshot();
     // Refresh the tiny read-only projection while Rewards is connected.
     if (role === "teacher") send("tc.goal", goal ?? null);
   }, 5000);
@@ -262,6 +272,13 @@ export function mountClassroom(host, role) {
             : "Call disconnected. Rejoin to continue.");
         });
         receive(current, "tc.board", 2_000_000, edits => board.merge(edits));
+        receive(current, "tc.sync", 2_000_000, edits => {
+          if (edits === null) sync("tc.sync");
+          else if (Array.isArray(edits)) {
+            awaitingSnapshot = false;
+            board.merge(edits);
+          }
+        });
         if (role === "student") receive(current, "tc.goal", 256, value => {
           if (value === null || (Number.isFinite(value?.earned) && value.earned >= 0 &&
             Number.isFinite(value.target) && value.target > 0 &&
@@ -296,6 +313,7 @@ export function mountClassroom(host, role) {
         goal = null;
       }
       clearTimeout(peerSync);
+      awaitingSnapshot = false;
       const current = room;
       room = undefined;
       connected = false;
