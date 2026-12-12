@@ -32,7 +32,7 @@ GitHub Pages serves the classroom UI. The token service needs a separate Node.js
 | `CLASSROOM_ORIGIN` | Browser origin. Defaults to `https://youngstunners88.github.io`. |
 | `PORT`, `BIND_HOST` | Defaults to `8787`, `127.0.0.1`. Set the bind address for the hosting provider if needed. |
 
-For Vercel, connect this repository with `classroom` as the project root and set the production environment variables above. `vercel.json` routes the two public paths to the Node function. Store the API secret and teacher access key as production secrets. For a standalone Node host, run `node classroom/server.mjs` behind HTTPS. Forward the Authorization header through the proxy and omit it from request logs.
+For Vercel, connect this repository with `classroom` as the project root and set the production environment variables above. Vercel runs `classroom/server.mjs` as the service entry point. Store the API secret and teacher access key as production secrets. For a standalone Node host, run `node classroom/server.mjs` behind HTTPS. Forward the Authorization header through the proxy and omit it from request logs.
 
 Enter the token-service URL and the teacher access key under **Classroom setup**. The classroom service is stateless. Keep the same LiveKit signing secret to honor existing invitations during restarts.
 
