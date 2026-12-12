@@ -12,6 +12,7 @@
 [hidden] { display: none !important; }
 body { margin: 0 auto; max-width: 100rem; padding: 1rem clamp(1rem, 3vw, 2.5rem) 2rem; }
 header, .call-bar { display: flex; align-items: center; justify-content: space-between; gap: .85rem; flex-wrap: wrap; }
+.class-controls { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
 header { margin-bottom: 1rem; }
 h1 { margin: 0; font-size: clamp(1.55rem, 4vw, 2.1rem); }
 h2 { margin: 0 0 .65rem; font-size: 1.05rem; }
@@ -21,7 +22,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem)
 .call-bar, .goal, .toolbar, summary { padding: .9rem 1rem; }
 aside { display: grid; gap: .8rem; }
 a { color: var(--accent); }
-button, select { font: inherit; border: 1px solid var(--line); border-radius: .5rem; padding: .42rem .68rem; background: #253349; color: inherit; }
+button, select, input { font: inherit; border: 1px solid var(--line); border-radius: .5rem; padding: .42rem .68rem; background: #253349; color: inherit; }
 button, summary { cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }
 button[aria-pressed="true"], #acknowledge, #open-meet { background: var(--accent); color: #10231e; border-color: transparent; }
@@ -31,6 +32,14 @@ p { margin: .55rem 0 0; color: var(--muted); }
 .students, .actions { display: flex; flex-wrap: wrap; gap: .45rem; }
 .students { max-height: 18rem; overflow: auto; padding: 4px; margin: -4px; }
 .actions { margin-top: .85rem; }
+.students button { display: inline-flex; align-items: center; gap: .45rem; }
+.profile-avatar { width: 2rem; height: 2rem; object-fit: cover; border-radius: 50%; }
+#choose-avatar { margin-top: .65rem; }
+dialog { max-width: calc(100% - 2rem); color: inherit; border: 1px solid var(--line); border-radius: .8rem; background: var(--surface); }
+dialog::backdrop { background: #070c15ba; }
+dialog label { display: grid; gap: .3rem; }
+#solo-error { color: #ffd1ac; }
+#solo-error:empty { display: none; }
 #warning { color: #ffd1ac; }
 #acknowledge { margin-top: .75rem; }
 iframe { display: block; width: 100%; border: 0; }

@@ -150,7 +150,54 @@ try {
   await student.waitFor();
   assert.match(await student.textContent(), /51.*warned/);
   assert.match(await page.locator("#goal-count").textContent(), /^0 \/ 65/);
-  console.log("Passed: room toolbar, five MCP tools, class isolation, dance break, frame reload, and persistence.");
+  async function createSolo(name) {
+    await page.getByRole("button", { name: "New 1-on-1 class" }).click();
+    await page.getByLabel("Student name").fill(name);
+    await page.getByRole("button", { name: "Create class" }).click();
+  }
+
+  const picker = page.getByRole("combobox", { name: "Rewards class" });
+  const originalName = (await student.textContent()).split(" · ")[0];
+  await createSolo(originalName);
+  await page.getByRole("alert").getByText(/already has a Rewards profile/).waitFor();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  assert.equal(await picker.inputValue(), original);
+
+  const soloName = "Test Solo";
+  await createSolo(soloName);
+  const soloClass = await picker.inputValue();
+  assert.match(soloClass, /^teacherchris-solo-/);
+  const solo = page.locator("#students button");
+  assert.equal(await solo.count(), 1);
+  assert.match(await solo.textContent(), /^Test Solo · 0$/);
+  assert.equal(await solo.getAttribute("aria-pressed"), "true");
+  assert.match(await page.locator("#goal-count").textContent(), /^0 \/ 50/);
+  await page.getByRole("button", { name: "+5", exact: true }).click();
+  assert.match(await page.locator("#goal-count").textContent(), /^5 \/ 50/);
+
+  await page.getByRole("button", { name: "Choose avatar" }).click();
+  const fullRewards = page.frameLocator("#rewards");
+  await fullRewards.getByRole("button", { name: "Test Solo 1-on-1", exact: true }).waitFor();
+  await fullRewards.locator(".avatar-picker-item:enabled").first().click();
+  const profileImage = solo.locator("img");
+  await profileImage.waitFor();
+  const imageUrl = await profileImage.getAttribute("src");
+  assert.match(imageUrl, /\/Rewards\/assets\/images\/avatars\//);
+  await page.waitForFunction(() => document.querySelector("#students img").naturalWidth > 0);
+  assert.equal(await fullRewards.locator("#student-grid img.avatar").evaluate(image => image.src), imageUrl);
+
+  await createSolo(soloName);
+  assert.equal(await picker.inputValue(), soloClass);
+  assert.equal(await picker.locator("option").filter({ hasText: "Test Solo 1-on-1" }).count(), 1);
+  await picker.selectOption(original);
+  assert.match(await page.locator("#goal-count").textContent(), /^0 \/ 65/);
+  await picker.selectOption(soloClass);
+  await page.reload();
+  await solo.getByText(/^Test Solo · 5$/).waitFor();
+  assert.equal(await picker.inputValue(), soloClass);
+  assert.equal(await profileImage.getAttribute("src"), imageUrl);
+  assert.match(await page.locator("#goal-count").textContent(), /^5 \/ 50/);
+  console.log("Passed: toolbar, five MCP tools, 1-on-1 classes, separate goals, Rewards avatars, and persistence.");
 } finally {
   client?.kill();
   await browser?.close();

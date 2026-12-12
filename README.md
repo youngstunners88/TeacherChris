@@ -10,6 +10,23 @@ The class meter updates with each action. **Open full Rewards** shows the origin
 
 The room loads the existing Rewards deployment from the same GitHub Pages origin. The adapter calls the deployed app's actions in its own frame. Local storage, migrations, and cloud sync stay in Rewards. Data stored under a different origin, such as an Electron app or a custom host, is available here only through the existing sync or backup/restore. Use one teacher session per class during the lesson to avoid concurrent updates colliding under Rewards' existing merge behavior.
 
+## One-on-one classes
+
+Use **New 1-on-1 class** for a student who needs a separate Rewards roster and
+dance-break goal. The class starts with one student and the existing Rewards goal
+defaults. For a student who already has a Rewards profile, use the existing class
+to retain their history.
+
+Choose or change the student's profile image with **Choose avatar** or **Change avatar**.
+These open Rewards' own gallery and honor existing avatar claims. The same avatar
+appears in the teacher toolbar and full Rewards panel.
+
+A class created in TeacherChris appears in the room selector and its **Open full
+Rewards** panel. Open TeacherChris to see these classes. The standalone Rewards
+page uses its deployed class list. The student record, avatar, scores, and goals
+use the existing browser storage and Rewards sync. Student names entered in the
+room are stored as Rewards data, outside the TeacherChris source.
+
 ## Optional local MCP
 
 Install with `npm ci --prefix mcp` using Node.js 20 or newer. Launch Chromium with a dedicated persistent profile and loopback debugging, for example:

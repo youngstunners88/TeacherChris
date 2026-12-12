@@ -4,14 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Teaching room · Teacher Chris</title>
-  <link rel="stylesheet" href="./room.css">
-  <script type="module" src="./room.js"></script>
+  <link rel="stylesheet" href="./room.css?v=3">
+  <script type="module" src="./room.js?v=3"></script>
 </head>
 <body>
   <header>
     <h1>Teaching room</h1>
-    <label>Rewards class <select id="class-picker" disabled></select></label>
+    <div class="class-controls">
+      <label>Rewards class <select id="class-picker" disabled></select></label>
+      <button id="new-solo" type="button" disabled>New 1-on-1 class</button>
+    </div>
   </header>
+  <dialog id="solo-dialog" aria-labelledby="solo-title">
+    <form id="solo-form">
+      <h2 id="solo-title">New 1-on-1 class</h2>
+      <label>Student name <input id="solo-name" name="name" maxlength="30" required autocomplete="off"></label>
+      <p id="solo-error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="cancel-solo">Cancel</button>
+        <button type="submit">Create class</button>
+      </div>
+    </form>
+  </dialog>
   <main>
     <section class="call" aria-label="LiveKit call">
       <div class="call-bar">
@@ -40,6 +54,7 @@
           <button type="button" data-amount="5" disabled>+5</button>
           <button type="button" id="warning" disabled>Warning</button>
         </div>
+        <button id="choose-avatar" type="button" disabled>Choose avatar</button>
         <p id="status" role="status">Loading Rewards…</p>
       </section>
       <details id="full-rewards">
