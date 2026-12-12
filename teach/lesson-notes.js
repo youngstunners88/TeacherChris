@@ -42,8 +42,20 @@ export function mountLessonNotes(host, rewards) {
     catch { return ""; }
   };
 
+  function emptyDraft() {
+    return { startedAt: Date.now(), fields: {} };
+  }
+
+  function storedDraft(key) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (Number.isFinite(saved?.startedAt) && saved.fields && typeof saved.fields === "object") return saved;
+    } catch { /* A damaged or unavailable local draft leaves saved Rewards notes intact. */ }
+    return emptyDraft();
+  }
+
   function persist() {
-    if (!context) return;
+    if (!context || !draft) return;
     draft.fields = read();
     draft.repeat = repeat.value;
     try { localStorage.setItem(context.key, JSON.stringify(draft)); }
@@ -68,10 +80,10 @@ export function mountLessonNotes(host, rewards) {
       return;
     }
     try {
-      draft = JSON.parse(localStorage.getItem(key)) || { startedAt: Date.now(), fields: {} };
+      draft = storedDraft(key);
       const logs = rewards("lessonHistory", context);
       const saved = logs.find(log => log.createdAt === draft.savedAt);
-      if (saved && draft.ended) draft = { startedAt: Date.now(), fields: {} };
+      if (saved && draft.ended && !draft.dirty) draft = emptyDraft();
       last = logs.find(log => log.createdAt !== draft.savedAt);
       for (const name of fields) form.elements[name].value = draft.fields[name] || "";
       repeat.value = draft.previousId === last?.createdAt ? draft.repeat || "" : "";
@@ -93,8 +105,14 @@ export function mountLessonNotes(host, rewards) {
     }
   }
 
-  form.oninput = persist;
-  repeat.onchange = persist;
+  function editDraft() {
+    if (!draft || !context) return;
+    draft.dirty = true;
+    draft.ended = false;
+    persist();
+  }
+  form.oninput = editDraft;
+  repeat.onchange = editDraft;
 
   function recap(values) {
     return `Today’s goal was to ${values.goal}.\nIndependently: ${values.independent}\nWith a prompt: ${values.prompted}\nNext time: ${values.next}`;
@@ -119,6 +137,7 @@ export function mountLessonNotes(host, rewards) {
           values.warmup && `Warm-up: ${values.warmup}`,
           repeat.value && `Previous task without help: ${repeat.selectedOptions[0].text}`].filter(Boolean).join("\n") });
       draft.savedAt = createdAt;
+      draft.dirty = false;
       persist();
       status.textContent = "Closeout saved to Rewards Lesson Log.";
     } catch { status.textContent = "Could not save to Rewards Lesson Log. Your draft stays here."; }
@@ -145,9 +164,11 @@ export function mountLessonNotes(host, rewards) {
   return {
     show,
     finish() {
-      if (!draft?.savedAt || !context) return;
-      draft.ended = true;
-      persist();
+      if (!context) return;
+      if (draft?.savedAt && !draft.dirty) {
+        draft.ended = true;
+        persist();
+      }
       show(undefined);
     },
     reopen(next) { show(next, true); },

@@ -2,16 +2,23 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js; connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Classroom · Teacher Chris</title>
   <link rel="stylesheet" href="./room.css?v=4">
-  <script type="module" src="./student.js?v=6"></script>
+  <script type="module" src="./student.js?v=7"></script>
 </head>
 <body>
   <header><h1>Classroom</h1></header>
   <main class="student-layout">
-    <div id="classroom"></div>
+    <div>
+      <section id="invite-confirmation" class="call-bar" aria-label="Confirm classroom service" hidden>
+        <p></p>
+        <button type="button">Join classroom</button>
+      </section>
+      <div id="classroom"></div>
+    </div>
     <aside aria-label="Dance break">
       <section class="goal">
         <h2>Dance break</h2>

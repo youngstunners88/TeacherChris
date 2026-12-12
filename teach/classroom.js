@@ -1,42 +1,89 @@
-import { mountBoard } from "./board.js";
+import { mountBoard } from "./board.js?v=7";
 
+export const productionService = "https://teacherchris-classroom.vercel.app";
+const loopback = hostname => hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+const roomPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+export const isInvite = value => typeof value === "string" &&
+  value.length <= 512 && /^[\w-]+\.[\w-]+$/.test(value);
 let sdkLoad;
 function sdk() {
   if (!sdkLoad) sdkLoad = new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "https://cdn.jsdelivr.net/npm/livekit-client@2.25.0/dist/livekit-client.umd.min.js";
-    script.integrity = "sha384-mgnUpkmaZcOb1YpuYfvc9oPtGiRL7gqnGGzj6BUPIv1Sd4MuYXyl0CJ0hYjGUg0z";
+    script.src = "https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js";
+    script.integrity = "sha384-aX65yraO8QS/oFwfZYrwxwYQNOd5fnZLlEeTht+DzWet1pPZsczbP7Ha9FaRWYnY";
     script.crossOrigin = "anonymous";
-    script.onload = () => {
-      window.LivekitClient.setLogLevel(window.LivekitClient.LogLevel.silent);
-      resolve(window.LivekitClient);
-    };
-    script.onerror = () => {
+    const failed = () => {
       sdkLoad = undefined;
+      script.remove();
       reject(new Error("The LiveKit client could not load."));
     };
+    script.onload = () => {
+      const client = window.LivekitClient;
+      if (!client?.Room) return failed();
+      client.setLogLevel(client.LogLevel.silent);
+      resolve(client);
+    };
+    script.onerror = failed;
     document.head.append(script);
   });
   return sdkLoad;
 }
 
+function secureURL(value, secure, local, message) {
+  try {
+    const url = new URL(value);
+    const allowed = url.protocol === secure ||
+      (url.protocol === local && loopback(location.hostname) && loopback(url.hostname));
+    if (allowed && !url.username && !url.password && !url.search && !url.hash) return url;
+  } catch { /* Report a consistent URL error. */ }
+  throw new Error(message);
+}
+
 export function serviceURL(value) {
-  const url = new URL(value);
-  const loopback = ["localhost", "127.0.0.1"].includes(url.hostname);
-  if ((url.protocol !== "https:" && !(loopback && url.protocol === "http:")) ||
-    url.username || url.password || url.search || url.hash) throw new Error("Enter a secure classroom service URL.");
-  return url.href.replace(/\/$/, "");
+  return secureURL(value, "https:", "http:", "Enter a secure classroom service URL.").href.replace(/\/$/, "");
+}
+
+export function knownService(endpoint) {
+  return endpoint === productionService || (loopback(location.hostname) && loopback(new URL(endpoint).hostname));
+}
+
+async function responseObject(response) {
+  const reader = response.body?.getReader();
+  let bytes = 0;
+  let body = "";
+  const decoder = new TextDecoder();
+  try {
+    if (!reader) throw Error();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 16384) throw Error();
+      body += decoder.decode(value, { stream: true });
+    }
+    const parsed = JSON.parse(body + decoder.decode());
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch { /* Report malformed and oversized responses alike. */ }
+  finally { reader?.cancel().catch(() => {}); }
+  throw new Error("The classroom service returned an invalid response.");
 }
 
 export async function classroomRequest(endpoint, path, capability) {
-  if (!/^[\w.~-]{1,512}$/.test(capability)) throw new Error("The classroom key or invite is invalid.");
+  if (typeof capability !== "string" || !/^[\w.~-]{1,512}$/.test(capability)) {
+    throw new Error("The classroom key or invite is invalid.");
+  }
   const response = await fetch(serviceURL(endpoint) + path, {
     method: "POST", headers: { Authorization: "Bearer " + capability },
     credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12000),
   });
   if (response.status === 401) throw new Error("The classroom key or invitation has expired or is invalid.");
   if (!response.ok) throw new Error("The classroom service is unavailable.");
-  return response.json();
+  const details = await responseObject(response);
+  if (!roomPattern.test(details.room) || typeof details.room !== "string" ||
+    (path === "/classrooms" && (!isInvite(details.teacher) || !isInvite(details.student)))) {
+    throw new Error("The classroom service returned an invalid response.");
+  }
+  return details;
 }
 
 export function mountClassroom(host, role) {
@@ -75,7 +122,7 @@ export function mountClassroom(host, role) {
   const media = new Map();
   let room, roomId, invitation, goal, generation = 0;
   let connected = false;
-  let outbound = Promise.resolve();
+  let delivery = { tail: Promise.resolve(), count: 0 };
   let needsSnapshot = false;
   let awaitingSnapshot = false;
   let peerSync;
@@ -84,14 +131,20 @@ export function mountClassroom(host, role) {
   function send(topic, body) {
     const current = room;
     if (!connected || !current?.remoteParticipants.has(otherRole)) return;
+    const queue = delivery;
+    if (queue.count >= 24) {
+      needsSnapshot = true;
+      return;
+    }
     const data = JSON.stringify(body);
-    outbound = outbound.catch(() => {}).then(async () => {
+    queue.count += 1;
+    queue.tail = queue.tail.then(async () => {
       if (connected && room === current && current.remoteParticipants.has(otherRole)) {
         await current.localParticipant.sendText(data, { topic, destinationIdentities: [otherRole] });
       }
     }).catch(() => {
       if (room === current) needsSnapshot = true;
-    });
+    }).finally(() => { queue.count -= 1; });
   }
 
   const board = mountBoard(find("[data-board]"), edits => send("tc.board", edits));
@@ -120,6 +173,7 @@ export function mountClassroom(host, role) {
     if (needsSnapshot) {
       needsSnapshot = false;
       sync();
+      awaitingSnapshot = true;
     }
     requestSnapshot();
     // Refresh the tiny read-only projection while Rewards is connected.
@@ -199,8 +253,13 @@ export function mountClassroom(host, role) {
   join.onclick = () => api.join(invitation);
 
   function receive(current, topic, limit, handler) {
+    let readers = 0;
     current.registerTextStreamHandler(topic, async (reader, participant) => {
-      if (participant.identity !== otherRole || reader.info.size > limit) return;
+      if (current !== room || participant?.identity !== otherRole || reader.info.size > limit || readers >= 4) {
+        try { await reader.cancel?.(); } catch { /* The stream may already be closed. */ }
+        return;
+      }
+      readers += 1;
       let body = "";
       try {
         for await (const chunk of reader) {
@@ -209,6 +268,7 @@ export function mountClassroom(host, role) {
         }
         if (current === room) handler(JSON.parse(body));
       } catch { /* Ignore incomplete or invalid streams. */ }
+      finally { readers -= 1; }
     });
   }
 
@@ -227,7 +287,12 @@ export function mountClassroom(host, role) {
       message("Joining classroom…");
       try {
         const details = await classroomRequest(credentials.endpoint, "/session", credentials.capability);
-        if (details.role !== role || !/^[a-f0-9-]{36}$/.test(details.room)) throw new Error("Invalid classroom role.");
+        if (details.role !== role || (credentials.room && credentials.room !== details.room) ||
+            typeof details.token !== "string" || details.token.length > 8192 ||
+            !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(details.token)) {
+          throw new Error("The classroom service returned an invalid session.");
+        }
+        const url = secureURL(details.url, "wss:", "ws:", "The classroom service returned an invalid media URL.");
         const { Room, RoomEvent, DisconnectReason } = await sdk();
         if (attempt !== generation) return false;
         if (room) await api.disconnect(false);
@@ -288,7 +353,7 @@ export function mountClassroom(host, role) {
             Number.isFinite(value.target) && value.target > 0 &&
             Number.isSafeInteger(value.round) && value.round > 0 && typeof value.done === "boolean")) api.onGoal(value);
         });
-        await current.connect(details.url, details.token);
+        await current.connect(url.href, details.token);
         if (attempt !== generation || room !== current) return false;
         connected = true;
         audio.hidden = current.canPlaybackAudio;
@@ -314,10 +379,13 @@ export function mountClassroom(host, role) {
         invitation = undefined;
         join.hidden = true;
         find(".classroom-board").hidden = true;
+        board.close();
         goal = null;
       }
       clearTimeout(peerSync);
       awaitingSnapshot = false;
+      needsSnapshot = false;
+      delivery = { tail: Promise.resolve(), count: 0 };
       const current = room;
       room = undefined;
       connected = false;

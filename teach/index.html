@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js; connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-src 'self' https://meet.livekit.io">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Teaching room · Teacher Chris</title>
   <link rel="stylesheet" href="./room.css?v=4">
-  <script type="module" src="./room.js?v=6"></script>
+  <script type="module" src="./teacher-entry.js?v=7"></script>
 </head>
 <body>
   <header>
@@ -28,7 +29,7 @@
     </form>
   </dialog>
   <dialog id="classroom-setup">
-    <form id="classroom-setup-form">
+    <form id="classroom-setup-form" method="post">
       <h2>Classroom setup</h2>
       <label>Classroom service URL <input name="endpoint" type="url" required autocomplete="off"></label>
       <label>Teacher access key <input name="key" type="password" required autocomplete="off"></label>
@@ -93,7 +94,7 @@
       </details>
       <details id="full-rewards">
         <summary>Open full Rewards</summary>
-        <iframe id="rewards" title="Rewards" src="/Rewards/"></iframe>
+        <iframe id="rewards" title="Rewards"></iframe>
       </details>
     </aside>
   </main>

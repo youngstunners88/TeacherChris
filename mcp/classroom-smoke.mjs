@@ -19,7 +19,7 @@ const origin = deployed ? "https://youngstunners88.github.io" : "http://127.0.0.
 const tokenService = deployed ? CLASSROOM_SERVICE_URL.replace(/\/$/, "") : "http://127.0.0.1:8845";
 const accessKey = deployed ? (await readFile(CLASSROOM_ACCESS_KEY_FILE, "utf8")).trim() : "synthetic-classroom-smoke-test-key";
 const livekitURL = "ws://127.0.0.1:7880";
-const sdkURL = "https://cdn.jsdelivr.net/npm/livekit-client@2.25.0/dist/livekit-client.umd.min.js";
+const sdkURL = "https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js";
 const syntheticRoster = source => source.replace(/(name:\s*")[^"]+(")/g, '$1Synthetic Learner$2');
 const disableSync = source => source + "\nwindow.REWARDS_CONFIG.sync.enabled = false;\n";
 const teacherRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -151,8 +151,37 @@ try {
   }
   const denied = await healthy(tokenService + "/classrooms", { method: "POST", headers: { Origin: origin } });
   assert.equal(denied.status, 401);
+  const foreign = await fetch(tokenService + "/session", {
+    method: "OPTIONS", headers: { Origin: "https://example.com", "Access-Control-Request-Method": "POST" },
+  });
+  assert.equal(foreign.status, 403);
   const { page: teacher } = await profile();
+  const portfolio = await teacher.context().newPage();
+  await portfolio.setViewportSize({ width: 390, height: 800 });
+  await portfolio.goto(origin + "/TeacherChris/");
+  assert.equal(await portfolio.locator('link[href="./portfolio.css"]').count(), 1);
+  assert.equal(await portfolio.locator('script[src*="tailwindcss"]').count(), 0);
+  assert.match(await portfolio.evaluate(() => getComputedStyle(document.body).fontFamily), /Inter/);
+  await portfolio.locator("#menuBtn").click();
+  await portfolio.locator("#mobileMenu.open").waitFor();
+  await portfolio.locator("#closeMenu").click();
+  await portfolio.locator("#mobileMenu.open").waitFor({ state: "detached" });
+  await portfolio.getByAltText("Classroom at BellPeak English Academy").click();
+  await portfolio.locator("#lightbox.active").waitFor();
+  await portfolio.keyboard.press("Escape");
+  await portfolio.locator("#lightbox.active").waitFor({ state: "detached" });
+  await portfolio.close();
+  console.log("Local portfolio CSS, menu, and lightbox passed.");
   const { page: student } = await profile(process.env.STUDENT_CHROME_BIN);
+  let customRequests = 0;
+  student.on("request", request => {
+    if (new URL(request.url()).hostname === "classroom.example") customRequests += 1;
+  });
+  const alternateInvite = new URLSearchParams({ service: "https://classroom.example", invite: "sample.invitation" });
+  await student.goto(origin + "/TeacherChris/teach/student.html#" + alternateInvite);
+  await student.getByRole("button", { name: "Join classroom", exact: true }).waitFor();
+  assert.equal(customRequests, 0);
+  assert.ok(!student.url().includes("#"));
   await teacher.goto(origin + "/TeacherChris/teach/");
   await teacher.getByRole("button", { name: "New 1-on-1 class" }).click();
   await teacher.getByLabel("Student name").fill("Synthetic Sky");
@@ -333,6 +362,26 @@ try {
     return frame.TeacherChrisRewards.lessonHistory({ classId, studentId: students[0].id })[0].teacherChris.repeat;
   }), "yes");
   console.log("Closeout, reviewed recap, next lesson, and independent retest passed.");
+
+  await teacher.getByLabel("Try next").fill("Unsaved synthetic revision");
+  await teacher.evaluate(() => {
+    const bitmap = window.createImageBitmap.bind(window);
+    window.createImageBitmap = file => new Promise(resolve => {
+      window.finishPendingTestImage = () => bitmap(file).then(resolve);
+    });
+  });
+  await teacher.locator("input[type=file]").setInputFiles({
+    name: "sample.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  await teacher.waitForFunction(() => typeof window.finishPendingTestImage === "function");
+  await teacher.getByRole("button", { name: "Leave classroom" }).click();
+  await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
+  await displayed(teacher, "Call connected.");
+  await teacher.evaluate(() => window.finishPendingTestImage());
+  await teacher.waitForFunction(() => !document.querySelector("[data-board-status]").textContent);
+  assert.equal(await teacher.locator("[data-items] image").count(), 0);
+  assert.equal(await teacher.getByLabel("Try next").inputValue(), "Unsaved synthetic revision");
+  console.log("Custom invite confirmation, draft preservation, and image isolation passed.");
 } finally {
   for (const browser of browsers) await browser.close().catch(() => {});
   for (const child of children) if (child.exitCode === null) child.kill();

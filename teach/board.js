@@ -2,9 +2,12 @@ const width = 960;
 const height = 540;
 const namespace = "http://www.w3.org/2000/svg";
 const palette = ["#223449", "#226c83", "#af4351", "#38704e"];
-const idPattern = /^[a-f0-9-]{36}$/;
+const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const itemLimit = 200;
 const imageLimit = 95000;
+const imageDimension = 420;
+const undoLimit = 100;
+const jpegPrefix = "data:image/jpeg;base64,";
 const boardLimit = 1800000;
 const cachePrefix = "tc-board:";
 const cacheLifetime = 24 * 60 * 60 * 1000;
@@ -15,10 +18,33 @@ const label = (value, max) => typeof value === "string" && value.length > 0 && v
 const clamp = (value, max) => Math.max(0, Math.min(Math.round(value), max));
 const newer = (a, b) => !b || a.clock > b.clock || (a.clock === b.clock && a.actor > b.actor);
 
+function smallJpeg(source) {
+  if (!label(source, imageLimit) || !source.startsWith(jpegPrefix)) return false;
+  try {
+    const bytes = atob(source.slice(jpegPrefix.length));
+    const byte = position => bytes.charCodeAt(position);
+    if (byte(0) !== 0xff || byte(1) !== 0xd8) return false;
+    for (let offset = 2; offset + 8 < bytes.length;) {
+      if (byte(offset) !== 0xff) return false;
+      const marker = byte(offset + 1);
+      const size = byte(offset + 2) * 256 + byte(offset + 3);
+      if (size < 2 || offset + 2 + size > bytes.length) return false;
+      if (marker === 0xc0 || marker === 0xc2) {
+        const height = byte(offset + 5) * 256 + byte(offset + 6);
+        const width = byte(offset + 7) * 256 + byte(offset + 8);
+        return size >= 8 && height > 0 && width > 0 && height <= imageDimension && width <= imageDimension;
+      }
+      if (marker === 0xda || marker === 0xd9) return false;
+      offset += 2 + size;
+    }
+  } catch { /* A malformed JPEG cannot be displayed on the shared board. */ }
+  return false;
+}
+
 function cleanOperation(op) {
   if (!op || typeof op.id !== "string" || typeof op.actor !== "string" ||
     !idPattern.test(op.id) || !idPattern.test(op.actor) ||
-    !Number.isSafeInteger(op.clock) || !number(op.clock, 1e12)) return null;
+    !Number.isSafeInteger(op.clock) || !number(op.clock, Date.now() + cacheLifetime)) return null;
   const result = { id: op.id, actor: op.actor, clock: op.clock, item: null };
   if (op.item === null) return result;
   const item = op.item;
@@ -32,8 +58,7 @@ function cleanOperation(op) {
     result.item = { ...base, text: item.text, tray: item.tray };
   } else if (kind === "text" && label(item.text, 180)) {
     result.item = { ...base, text: item.text };
-  } else if (kind === "image" && label(item.source, imageLimit) &&
-    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(item.source) && number(item.h, 200) && item.h >= 10) {
+  } else if (kind === "image" && number(item.h, 200) && item.h >= 10 && smallJpeg(item.source)) {
     result.item = { ...base, source: item.source, h: item.h };
   }
   return result.item ? result : null;
@@ -118,7 +143,7 @@ export function mountBoard(host, send) {
   const actor = crypto.randomUUID();
   const edits = new Map();
   const history = [];
-  let key, role, tool = "select", clock = 0, selected, gesture;
+  let key, role, tool = "select", clock = 0, selected, gesture, revision = 0;
 
   function updateControls() {
     const item = edits.get(selected)?.item;
@@ -164,8 +189,10 @@ export function mountBoard(host, send) {
     if (!Array.isArray(operations) || operations.length > itemLimit) return;
     let changed = false;
     for (const value of operations) {
+      const existing = edits.get(value?.id);
+      if (existing && Number.isSafeInteger(value.clock) && typeof value.actor === "string" && !newer(value, existing)) continue;
       const op = cleanOperation(value);
-      if (!op || !newer(op, edits.get(op.id))) continue;
+      if (!op) continue;
       clock = Math.max(clock, op.clock);
       edits.set(op.id, op);
       changed = true;
@@ -184,6 +211,7 @@ export function mountBoard(host, send) {
   }
 
   function change(id, item, record = true) {
+    if (!key) return;
     const previous = edits.get(id);
     const op = { id, item, actor, clock: ++clock };
     const candidate = [...edits.values()].filter(value => value.id !== id).concat(op);
@@ -192,7 +220,10 @@ export function mountBoard(host, send) {
       return;
     }
     edits.set(id, op);
-    if (record) history.push({ op, before: previous?.item ?? null });
+    if (record) {
+      history.push({ op, before: previous?.item ?? null });
+      if (history.length > undoLimit) history.shift();
+    }
     render();
     persist();
     send([op]);
@@ -202,7 +233,7 @@ export function mountBoard(host, send) {
   function add(item) {
     selected = crypto.randomUUID();
     tool = "select";
-    change(selected, item);
+    return change(selected, item);
   }
 
   function locationOf(event) {
@@ -333,11 +364,16 @@ export function mountBoard(host, send) {
   fileInput.onchange = async () => {
     const file = fileInput.files[0];
     fileInput.value = "";
-    if (!file) return;
+    if (!file || !key) return;
+    const opening = revision;
     try {
       if (file.size > 12_000_000 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw Error();
       const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 420 / Math.max(bitmap.width, bitmap.height));
+      if (opening !== revision) {
+        bitmap.close();
+        return;
+      }
+      const scale = Math.min(1, imageDimension / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -348,10 +384,13 @@ export function mountBoard(host, send) {
       bitmap.close();
       const source = canvas.toDataURL("image/jpeg", .72);
       if (source.length > imageLimit) throw Error();
-      add({ kind: "image", x: role === "student" ? 610 : 60, y: 50, h: Math.max(10, clamp(200 * canvas.height / canvas.width, 200)),
-        source });
-      status.textContent = "Image added.";
-    } catch { status.textContent = "Choose a smaller PNG, JPEG, WebP, or GIF image."; }
+      if (add({ kind: "image", x: role === "student" ? 610 : 60, y: 50,
+        h: Math.max(10, clamp(200 * canvas.height / canvas.width, 200)), source })) {
+        status.textContent = "Image added.";
+      }
+    } catch {
+      if (opening === revision) status.textContent = "Choose a smaller PNG, JPEG, WebP, or GIF image.";
+    }
   };
 
   find("[data-export]").onclick = () => {
@@ -368,23 +407,38 @@ export function mountBoard(host, send) {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   };
 
+  function reset() {
+    revision += 1;
+    key = undefined;
+    edits.clear();
+    history.length = 0;
+    clock = 0;
+    selected = gesture = undefined;
+    tool = "select";
+    preview.replaceChildren();
+    status.textContent = "";
+  }
+
   return {
     open(room, participantRole) {
+      reset();
       role = participantRole;
       key = `${cachePrefix}${role}:${room}`;
-      edits.clear();
-      history.length = 0;
-      clock = 0;
-      selected = undefined;
-      status.textContent = "";
       try {
         for (const savedKey of Object.keys(localStorage)) {
           if (!savedKey.startsWith(cachePrefix)) continue;
-          const saved = JSON.parse(localStorage.getItem(savedKey));
-          if (!saved?.updated || Date.now() - saved.updated > cacheLifetime) localStorage.removeItem(savedKey);
-          else if (savedKey === key) merge(saved.edits, false);
+          let saved;
+          try { saved = JSON.parse(localStorage.getItem(savedKey)); }
+          catch { /* Skip malformed entries without interrupting board recovery. */ }
+          if (!Number.isFinite(saved?.updated) || Date.now() - saved.updated > cacheLifetime) {
+            localStorage.removeItem(savedKey);
+          } else if (savedKey === key) merge(saved.edits, false);
         }
       } catch { /* A peer can restore the board. */ }
+      render();
+    },
+    close() {
+      reset();
       render();
     },
     merge,

@@ -1,5 +1,5 @@
-import { classroomRequest, mountClassroom, serviceURL } from "./classroom.js?v=6";
-import { mountLessonNotes } from "./lesson-notes.js";
+import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=7";
+import { mountLessonNotes } from "./lesson-notes.js?v=7";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
@@ -25,6 +25,7 @@ const classroomHost = find("#classroom");
 const classroom = mountClassroom(classroomHost, "teacher");
 const notes = mountLessonNotes(find("#lesson-notes-content"), (method, args) => {
   if (!bridge) throw new Error("Rewards is unavailable.");
+  if (method === "saveCloseout") checkLessonScope(method, args);
   return bridge[method](args);
 });
 const setup = find("#classroom-setup");
@@ -35,13 +36,30 @@ const endLesson = find("#end-lesson");
 const lessonStatus = find("#lesson-status");
 const goalSettings = find("#goal-settings");
 const lessonMeter = find("#lesson-meter");
-let classroomConfig = readSession("tc-setup");
-let activeLesson = readSession("tc-teacher-session");
+const accessKeyPattern = /^[A-Za-z0-9_-]{32,256}$/;
+let classroomConfig = readSession("tc-setup", item => typeof item.key === "string" && accessKeyPattern.test(item.key));
+let activeLesson = readSession("tc-teacher-session", item => typeof item.room === "string" &&
+  typeof item.classId === "string" && typeof item.studentId === "string" &&
+  isInvite(item.teacher) && isInvite(item.student));
 let starting = false;
 
-function readSession(key) {
-  try { return JSON.parse(sessionStorage.getItem(key)); }
-  catch { return null; }
+function readSession(key, valid) {
+  try {
+    const item = JSON.parse(sessionStorage.getItem(key));
+    if (item && valid(item)) return { ...item, endpoint: serviceURL(item.endpoint) };
+  } catch { /* Invalid local session data should not block the teaching room. */ }
+  return null;
+}
+
+function checkLessonScope(method, args) {
+  if (!activeLesson) return;
+  const wrongClass = args?.classId && args.classId !== activeLesson.classId;
+  const wrongStudent = args?.studentId && args.studentId !== activeLesson.studentId;
+  const switching = method === "createSoloClass" || (method === "selectClass" && args !== activeLesson.classId);
+  if (wrongClass || wrongStudent || switching ||
+      (method === "goalSettings" && bridge.snapshot().classId !== activeLesson.classId)) {
+    throw new Error("Leave the active lesson before changing another Rewards class or student.");
+  }
 }
 
 function storeSession(key, value) {
@@ -78,7 +96,7 @@ function updateClassroom() {
 function showSetup() {
   setupForm.reset();
   find("#setup-error").textContent = "";
-  setupForm.elements.endpoint.value = classroomConfig?.endpoint || "";
+  setupForm.elements.endpoint.value = classroomConfig?.endpoint || productionService;
   setup.showModal();
 }
 
@@ -89,7 +107,7 @@ setupForm.onsubmit = event => {
   try {
     const endpoint = serviceURL(setupForm.elements.endpoint.value);
     const key = setupForm.elements.key.value.trim();
-    if (!/^[A-Za-z0-9_-]{32,256}$/.test(key)) throw new Error("Enter the teacher access key for this service.");
+    if (!accessKeyPattern.test(key)) throw new Error("Enter the teacher access key for this service.");
     classroomConfig = { endpoint, key };
     storeSession("tc-setup", classroomConfig);
     setupForm.reset();
@@ -110,7 +128,7 @@ function joinClassroom() {
     find("#call-status").textContent = "";
   }
   updateClassroom();
-  classroom.join({ endpoint: activeLesson.endpoint, capability: activeLesson.teacher });
+  classroom.join({ endpoint: activeLesson.endpoint, capability: activeLesson.teacher, room: activeLesson.room });
 }
 
 startLesson.onclick = async () => {
@@ -171,7 +189,8 @@ if (activeLesson) joinClassroom();
 
 
 function updateActions() {
-  const enabled = current?.students.some(student => student.id === selectedId);
+  const enabled = current?.students.some(student => student.id === selectedId) &&
+    (!activeLesson || (current.classId === activeLesson.classId && selectedId === activeLesson.studentId));
   for (const button of actionButtons) button.disabled = !enabled;
   avatarButton.disabled = !enabled;
   updateClassroom();
@@ -180,6 +199,8 @@ function updateActions() {
     : "Choose avatar";
   for (const button of students.children) {
     button.setAttribute("aria-pressed", String(button.dataset.studentId === selectedId));
+    button.disabled = Boolean(activeLesson && (current?.classId !== activeLesson.classId ||
+      button.dataset.studentId !== activeLesson.studentId));
   }
 }
 
@@ -252,7 +273,12 @@ function attempt(action) {
 
 function invoke(method, args) {
   if (!bridge) throw new Error("Rewards is loading. Try again when the roster appears.");
-  const snapshot = bridge[method](args);
+  checkLessonScope(method, args);
+  let snapshot = bridge[method](args);
+  if (method === "snapshot" && activeLesson && snapshot.classId !== activeLesson.classId &&
+      snapshot.classes.some(item => item.id === activeLesson.classId)) {
+    snapshot = bridge.selectClass(activeLesson.classId);
+  }
   show(snapshot);
   return snapshot;
 }
@@ -312,11 +338,7 @@ function attach() {
         return;
       }
       attempt(() => {
-        let snapshot = invoke("snapshot");
-        if (activeLesson && snapshot.classId !== activeLesson.classId &&
-            snapshot.classes.some(item => item.id === activeLesson.classId)) {
-          snapshot = invoke("selectClass", activeLesson.classId);
-        }
+        const snapshot = invoke("snapshot");
         status.textContent = snapshot.students.length ? "Select a student to award points." : "This class has no students.";
       });
     };
@@ -331,7 +353,7 @@ function attach() {
 }
 
 frame.addEventListener("load", attach);
-if (frame.contentDocument?.readyState === "complete" && frame.contentWindow.location.pathname === "/Rewards/") attach();
+frame.src = "/Rewards/";
 window.setInterval(() => {
   if (bridge) attempt(() => invoke("snapshot"));
 }, 1000);

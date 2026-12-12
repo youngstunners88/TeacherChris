@@ -2,26 +2,15 @@
 <html lang="en" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://i.imgur.com data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Chris Nyawo | English Educator & AI Content Creator</title>
     <meta name="description" content="Siphiwe Chris Nyawo: English teacher at BellPeak English Academy, Uijeongbu, Korea. 8+ years teaching across China, Thailand, Taiwan and Korea.">
     <meta property="og:title" content="Chris Nyawo | English Educator & AI Content Creator">
     <meta property="og:description" content="English teacher in Uijeongbu, Korea. 8+ years across Asia, drama-based teaching, 2021 Star Teacher Award.">
     <meta property="og:type" content="website">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="./portfolio.css" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        serif: ['Playfair Display', 'serif'],
-                    }
-                }
-            }
-        }
-    </script>
     <style>
         @keyframes fadeInUp {
             from { opacity: 0; transform: translateY(30px); }
@@ -106,8 +95,8 @@
 <body class="font-sans text-gray-800 bg-gray-50">
 
     <!-- Lightbox -->
-    <div id="lightbox" class="lightbox" onclick="closeLightbox()">
-        <img id="lightbox-img" src="" class="max-w-full max-h-[90vh] rounded-lg">
+    <div id="lightbox" class="lightbox">
+        <img id="lightbox-img" alt="" class="max-w-full max-h-[90vh] rounded-lg">
         <button class="absolute top-4 right-4 text-white text-4xl">&times;</button>
     </div>
 
@@ -260,7 +249,7 @@
                             <span class="text-sm text-gray-500">May 2026 - Present</span>
                         </div>
                         <p class="text-gray-600 text-sm">Teaching English to elementary and middle school students at a private academy in Uijeongbu. Lessons are adapted for each age group and use interactive, drama-based and play-based methods.</p>
-                        <img src="images/bellpeak-classroom.jpg" alt="Classroom at BellPeak English Academy" onclick="openLightbox(this.src)" class="w-full h-56 object-cover rounded-lg cursor-pointer hover:opacity-90 mt-3" style="object-position:center 35%">
+                        <img src="images/bellpeak-classroom.jpg" alt="Classroom at BellPeak English Academy" data-lightbox-image tabindex="0" role="button" class="w-full h-56 object-cover rounded-lg cursor-pointer hover:opacity-90 mt-3" style="object-position:center 35%">
                     </div>
                 </div>
 
@@ -275,7 +264,7 @@
                             <span class="text-sm text-gray-500">Aug 2025 - Aug 2026</span>
                         </div>
                         <p class="text-gray-600 text-sm">Taught English online by live video to adult professionals, with a focus on aviation English, customer service and safety protocols for Korean cabin crew.</p>
-                        <img src="images/welc-online-class.jpg" alt="Online class with aviation crew students for WELC" onclick="openLightbox(this.src)" class="w-full h-56 object-cover rounded-lg cursor-pointer hover:opacity-90 mt-3" style="object-position:center 20%">
+                        <img src="images/welc-online-class.jpg" alt="Online class with aviation crew students for WELC" data-lightbox-image tabindex="0" role="button" class="w-full h-56 object-cover rounded-lg cursor-pointer hover:opacity-90 mt-3" style="object-position:center 20%">
                     </div>
                 </div>
 
@@ -290,7 +279,7 @@
                             <span class="text-sm text-gray-500">Sep 2023 - Oct 2024</span>
                         </div>
                         <p class="text-gray-600 text-sm mb-3">Dynamic instruction for ages 5-11 using play-based learning methods.</p>
-                        <img src="https://i.imgur.com/prPtZVE.jpg" onclick="openLightbox(this.src)" class="w-full h-48 object-cover rounded-lg cursor-pointer hover:opacity-90">
+                        <img src="https://i.imgur.com/prPtZVE.jpg" data-lightbox-image tabindex="0" role="button" class="w-full h-48 object-cover rounded-lg cursor-pointer hover:opacity-90">
                     </div>
                 </div>
 
@@ -305,7 +294,7 @@
                             <span class="text-sm text-gray-500">Dec 2023 - Jul 2024</span>
                         </div>
                         <p class="text-gray-600 text-sm mb-3">One-on-one SAT prep and AI content coaching for university admissions.</p>
-                        <img src="https://i.imgur.com/eHEYSur.jpeg" onclick="openLightbox(this.src)" class="w-full h-48 object-cover rounded-lg cursor-pointer hover:opacity-90">
+                        <img src="https://i.imgur.com/eHEYSur.jpeg" data-lightbox-image tabindex="0" role="button" class="w-full h-48 object-cover rounded-lg cursor-pointer hover:opacity-90">
                     </div>
                 </div>
 
@@ -320,7 +309,7 @@
                             <span class="text-sm text-gray-500">Sep 2022 - May 2023</span>
                         </div>
                         <p class="text-gray-600 text-sm mb-3">Integrated science concepts with English for K3-Primary 6 students.</p>
-                        <img src="https://i.imgur.com/apCxfMw.jpg" onclick="openLightbox(this.src)" class="w-full h-48 object-cover rounded-lg cursor-pointer hover:opacity-90">
+                        <img src="https://i.imgur.com/apCxfMw.jpg" data-lightbox-image tabindex="0" role="button" class="w-full h-48 object-cover rounded-lg cursor-pointer hover:opacity-90">
                     </div>
                 </div>
 
@@ -335,7 +324,7 @@
                             <span class="text-sm text-gray-500">Jul 2018 - May 2023</span>
                         </div>
                         <p class="text-gray-600 text-sm mb-3">Theatrical techniques for language retention. 2021 Star Teacher Award winner.</p>
-                        <img src="https://i.imgur.com/miew3sf.jpg" onclick="openLightbox(this.src)" class="w-full h-48 object-cover rounded-lg cursor-pointer hover:opacity-90">
+                        <img src="https://i.imgur.com/miew3sf.jpg" data-lightbox-image tabindex="0" role="button" class="w-full h-48 object-cover rounded-lg cursor-pointer hover:opacity-90">
                         <div class="mt-3 flex items-center gap-2 text-yellow-600 text-sm font-semibold">★ 2021 Star Teacher Award</div>
                     </div>
                 </div>
@@ -393,15 +382,15 @@
                         <h3 class="text-xl font-bold mb-2">AI Content Creation</h3>
                         <p class="text-gray-600 text-sm mb-4">High-impact video content using cutting-edge AI tools for crypto founders and influencers.</p>
                         <div class="flex gap-3">
-                            <a href="https://vt.tiktok.com/ZSaQRgdcy/" target="_blank" class="flex-1 bg-blue-600 text-white py-2 rounded-lg text-center text-sm font-semibold hover:bg-blue-700">View on TikTok</a>
-                            <a href="https://drive.google.com/drive/folders/1G4Fu0vWlq20QBPbdM1U4tFhffDWQC-zZ" target="_blank" class="flex-1 border-2 border-gray-200 py-2 rounded-lg text-center text-sm font-semibold hover:border-blue-600">Portfolio</a>
+                            <a href="https://vt.tiktok.com/ZSaQRgdcy/" target="_blank" rel="noopener noreferrer" class="flex-1 bg-blue-600 text-white py-2 rounded-lg text-center text-sm font-semibold hover:bg-blue-700">View on TikTok</a>
+                            <a href="https://drive.google.com/drive/folders/1G4Fu0vWlq20QBPbdM1U4tFhffDWQC-zZ" target="_blank" rel="noopener noreferrer" class="flex-1 border-2 border-gray-200 py-2 rounded-lg text-center text-sm font-semibold hover:border-blue-600">Portfolio</a>
                         </div>
                     </div>
                 </div>
 
                 <div class="bg-white rounded-2xl shadow-lg overflow-hidden reveal">
                     <div class="p-6 flex flex-col sm:flex-row gap-6 items-center">
-                        <img src="https://i.imgur.com/Woqp6an.jpeg" onclick="openLightbox(this.src)" class="w-32 h-48 object-cover rounded-lg shadow-lg cursor-pointer hover:scale-105 transition-transform" style="transform: perspective(1000px) rotateY(-10deg);">
+                        <img src="https://i.imgur.com/Woqp6an.jpeg" data-lightbox-image tabindex="0" role="button" class="w-32 h-48 object-cover rounded-lg shadow-lg cursor-pointer hover:scale-105 transition-transform" style="transform: perspective(1000px) rotateY(-10deg);">
                         <div class="flex-1 text-center sm:text-left">
                             <span class="inline-block px-3 py-1 bg-purple-100 text-purple-700 rounded-full text-xs font-semibold mb-2">Published Author</span>
                             <h3 class="text-2xl font-serif font-bold mb-1">"Secret Color"</h3>
@@ -438,7 +427,7 @@
                         <div class="w-12 h-12 bg-green-600 rounded-lg flex items-center justify-center mr-4">📞</div>
                         <div><p class="text-gray-400 text-sm">Phone</p><p class="font-semibold">010 8467 9887</p></div>
                     </a>
-                    <a href="http://linkedin.com/in/chris-nyawo-2b36b2158" target="_blank" class="flex items-center bg-white/5 p-4 rounded-xl hover:bg-white/10">
+                    <a href="https://www.linkedin.com/in/chris-nyawo-2b36b2158" target="_blank" rel="noopener noreferrer" class="flex items-center bg-white/5 p-4 rounded-xl hover:bg-white/10">
                         <div class="w-12 h-12 bg-blue-700 rounded-lg flex items-center justify-center mr-4">💼</div>
                         <div><p class="text-gray-400 text-sm">LinkedIn</p><p class="font-semibold">Connect Professionally</p></div>
                     </a>
@@ -470,51 +459,11 @@
             <p class="font-semibold text-white">&copy; 2026 Chris Nyawo</p>
             <div class="flex space-x-4 mt-4 md:mt-0">
                 <a href="mailto:teacherchris37@gmail.com" class="hover:text-white">✉️</a>
-                <a href="http://linkedin.com/in/chris-nyawo-2b36b2158" target="_blank" class="hover:text-white">💼</a>
+                <a href="https://www.linkedin.com/in/chris-nyawo-2b36b2158" target="_blank" rel="noopener noreferrer" class="hover:text-white">💼</a>
             </div>
         </div>
     </footer>
 
-    <script>
-        // Mobile menu
-        const menuBtn = document.getElementById('menuBtn');
-        const closeMenu = document.getElementById('closeMenu');
-        const mobileMenu = document.getElementById('mobileMenu');
-        
-        menuBtn.addEventListener('click', () => mobileMenu.classList.add('open'));
-        closeMenu.addEventListener('click', () => mobileMenu.classList.remove('open'));
-        document.querySelectorAll('#mobileMenu a').forEach(a => a.addEventListener('click', () => mobileMenu.classList.remove('open')));
-
-        // Scroll reveal
-        const observer = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) {
-                    entry.target.classList.add('active');
-                    entry.target.querySelectorAll('.skill-bar').forEach(bar => {
-                        bar.style.width = bar.getAttribute('data-width') + '%';
-                    });
-                }
-            });
-        }, { threshold: 0.1 });
-
-        document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
-
-        // Lightbox
-        function openLightbox(src) {
-            document.getElementById('lightbox-img').src = src;
-            document.getElementById('lightbox').classList.add('active');
-        }
-        function closeLightbox() {
-            document.getElementById('lightbox').classList.remove('active');
-        }
-
-        // Smooth scroll
-        document.querySelectorAll('a[href^="#"]').forEach(a => {
-            a.addEventListener('click', function(e) {
-                e.preventDefault();
-                document.querySelector(this.getAttribute('href')).scrollIntoView({ behavior: 'smooth' });
-            });
-        });
-    </script>
+    <script src="./portfolio.js" defer></script>
 </body>
 </html>

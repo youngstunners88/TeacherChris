@@ -34,7 +34,7 @@ GitHub Pages serves the classroom UI. The token service needs a separate Node.js
 
 For Vercel, connect this repository with `classroom` as the project root and set the production environment variables above. Vercel runs `classroom/server.mjs` as the service entry point. Store the API secret and teacher access key as production secrets. For a standalone Node host, run `node classroom/server.mjs` behind HTTPS. Forward the Authorization header through the proxy and omit it from request logs.
 
-Enter the token-service URL and the teacher access key under **Classroom setup**. The classroom service is stateless. Keep the same LiveKit signing secret to honor existing invitations during restarts.
+Enter the token-service URL and the teacher access key under **Classroom setup**. A student opening an invite from another HTTPS service must review its address before joining. The classroom service is stateless. The invite can still be used until it expires even if the teacher has left, and restarting with the same signing secret keeps existing invites valid. Share invitations only with the intended student.
 
 ## Interaction references
 
@@ -82,7 +82,7 @@ Use this profile for the lesson and keep exactly one teaching room open. Configu
 Run `REWARDS_SRC=/absolute/path/to/Rewards/src npm test --prefix mcp` with Chromium installed. Set `CHROME_BIN` to select a different browser executable. The test uses an isolated browser profile, disables Rewards cloud sync, and uses a stand-in for the call frame. Run `DEPLOYED=1 npm test --prefix mcp` to exercise the published TeacherChris and Rewards files with the same isolation.
 
 Run the two-browser classroom test with `LIVEKIT_BIN` set to the LiveKit server
-binary, `LIVEKIT_CLIENT` set to the pinned 2.25.0 UMD browser client, and
+binary, `LIVEKIT_CLIENT` set to the pinned 2.26.3 UMD browser client, and
 `REWARDS_SRC` set to the existing Rewards source directory.
 
 ```sh
@@ -106,3 +106,11 @@ npm run test:classroom --prefix mcp
 The deployed test uses isolated browser profiles, relabels the bundled Rewards
 roster in memory, creates a synthetic one-on-one class, and disables Rewards sync.
 It interrupts its own test connection to rehearse recovery.
+
+The portfolio uses a checked-in static stylesheet. After changing portfolio
+utility classes, regenerate it from the repository root.
+
+```sh
+printf '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' |
+  npx --yes tailwindcss@3.4.17 --config portfolio.tailwind.cjs --input - --output portfolio.css --minify
+```
