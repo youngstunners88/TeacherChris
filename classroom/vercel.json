@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/classrooms", "destination": "/api/classroom?operation=classrooms" },
+    { "source": "/session", "destination": "/api/classroom?operation=session" }
+  ]
+}

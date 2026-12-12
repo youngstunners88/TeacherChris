@@ -32,7 +32,9 @@ GitHub Pages serves the classroom UI. The token service needs a separate Node.js
 | `CLASSROOM_ORIGIN` | Browser origin. Defaults to `https://youngstunners88.github.io`. |
 | `PORT`, `BIND_HOST` | Defaults to `8787`, `127.0.0.1`. Set the bind address for the hosting provider if needed. |
 
-Run `node classroom/server.mjs` behind the HTTPS endpoint, then enter that endpoint and the teacher access key under **Classroom setup**. Keep environment values in the hosting service's secret store. Configure the proxy to forward the Authorization header and avoid logging it. The classroom service is stateless. Keep the same LiveKit signing secret to honor existing invitations during restarts.
+For Vercel, connect this repository with `classroom` as the project root and set the production environment variables above. `vercel.json` routes the two public paths to the Node function. Store the API secret and teacher access key as production secrets. For a standalone Node host, run `node classroom/server.mjs` behind HTTPS. Forward the Authorization header through the proxy and omit it from request logs.
+
+Enter the token-service URL and the teacher access key under **Classroom setup**. The classroom service is stateless. Keep the same LiveKit signing secret to honor existing invitations during restarts.
 
 ## Interaction references
 
@@ -91,3 +93,16 @@ REWARDS_SRC=/path/to/Rewards/src npm run test:classroom --prefix mcp
 
 This starts isolated Chromium profiles and a loopback LiveKit server using its
 development credentials. It disables Rewards sync and uses synthetic test data.
+
+To test the published classroom against its production service, pass the public
+service URL and the path to a private file containing the teacher access key.
+
+```sh
+DEPLOYED=1 CLASSROOM_SERVICE_URL=https://your-classroom-service.example \
+CLASSROOM_ACCESS_KEY_FILE=/path/to/private/classroom-access-key \
+npm run test:classroom --prefix mcp
+```
+
+The deployed test uses isolated browser profiles, relabels the bundled Rewards
+roster in memory, creates a synthetic one-on-one class, and disables Rewards sync.
+It interrupts its own test connection to rehearse recovery.

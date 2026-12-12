@@ -6,12 +6,22 @@ import { resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
-const { LIVEKIT_BIN, LIVEKIT_CLIENT, REWARDS_SRC, CHROME_BIN = "/usr/bin/chromium" } = process.env;
-if (!LIVEKIT_BIN || !LIVEKIT_CLIENT || !REWARDS_SRC) throw new Error("Set LIVEKIT_BIN, LIVEKIT_CLIENT and REWARDS_SRC.");
-const origin = "http://127.0.0.1:8844";
-const tokenService = "http://127.0.0.1:8845";
+const { LIVEKIT_BIN, LIVEKIT_CLIENT, REWARDS_SRC, CHROME_BIN = "/usr/bin/chromium",
+  CLASSROOM_SERVICE_URL, CLASSROOM_ACCESS_KEY_FILE } = process.env;
+const deployed = process.env.DEPLOYED === "1";
+if (deployed && (!CLASSROOM_SERVICE_URL?.startsWith("https://") || !CLASSROOM_ACCESS_KEY_FILE)) {
+  throw new Error("Set CLASSROOM_SERVICE_URL and CLASSROOM_ACCESS_KEY_FILE for the live test.");
+}
+if (!deployed && (!LIVEKIT_BIN || !LIVEKIT_CLIENT || !REWARDS_SRC)) {
+  throw new Error("Set LIVEKIT_BIN, LIVEKIT_CLIENT and REWARDS_SRC for the local test.");
+}
+const origin = deployed ? "https://youngstunners88.github.io" : "http://127.0.0.1:8844";
+const tokenService = deployed ? CLASSROOM_SERVICE_URL.replace(/\/$/, "") : "http://127.0.0.1:8845";
+const accessKey = deployed ? (await readFile(CLASSROOM_ACCESS_KEY_FILE, "utf8")).trim() : "synthetic-classroom-smoke-test-key";
 const livekitURL = "ws://127.0.0.1:7880";
-const accessKey = "synthetic-classroom-smoke-test-key";
+const sdkURL = "https://cdn.jsdelivr.net/npm/livekit-client@2.25.0/dist/livekit-client.umd.min.js";
+const syntheticRoster = source => source.replace(/(name:\s*")[^"]+(")/g, '$1Synthetic Learner$2');
+const disableSync = source => source + "\nwindow.REWARDS_CONFIG.sync.enabled = false;\n";
 const teacherRoot = fileURLToPath(new URL("..", import.meta.url));
 const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css",
   ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml" };
@@ -27,12 +37,12 @@ const server = createServer(async (request, response) => {
   try {
     let value = await readFile(file);
     if (isRewards && relative === "config.js") {
-      value = value.toString() + "\nwindow.REWARDS_CONFIG.sync.enabled = false;\n";
+      value = disableSync(value.toString());
     }
     if (isRewards && relative === "students.js") {
       const source = value.toString();
       // Rewards still initializes its own tiers and rosters, with fixture labels only.
-      value = source.replace(/(name:\s*")[^"]+(")/g, '$1Synthetic Learner$2');
+      value = syntheticRoster(source);
     }
     response.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream" }).end(value);
   } catch { response.writeHead(404).end(); }
@@ -61,11 +71,46 @@ async function profile(executablePath = CHROME_BIN) {
   ] });
   browsers.push(browser);
   const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
-  const sdk = await readFile(LIVEKIT_CLIENT);
-  await context.route("https://**/*", route => route.abort());
-  // Install the SDK route last so it takes precedence over the external-network block.
-  await context.route("https://cdn.jsdelivr.net/npm/livekit-client@2.25.0/dist/livekit-client.umd.min.js",
-    route => route.fulfill({ contentType: "application/javascript", headers: { "access-control-allow-origin": "*" }, body: sdk }));
+  await context.route("https://**/*", async route => {
+    const url = new URL(route.request().url());
+    if (route.request().url() === sdkURL) {
+      if (deployed) return route.continue();
+      return route.fulfill({ contentType: "application/javascript",
+        headers: { "access-control-allow-origin": "*" }, body: await readFile(LIVEKIT_CLIENT) });
+    }
+    if (!deployed) return route.abort();
+    if (url.origin === origin && url.pathname.startsWith("/Rewards/")) {
+      rewardsRequests += 1;
+      const transform = { "/Rewards/config.js": disableSync, "/Rewards/students.js": syntheticRoster }[url.pathname];
+      if (transform) {
+        const response = await route.fetch();
+        if (!response.ok()) return route.abort();
+        return route.fulfill({ response, body: transform(await response.text()) });
+      }
+      return route.continue();
+    }
+    if (url.origin === origin || url.origin === new URL(tokenService).origin ||
+        url.hostname.endsWith(".livekit.cloud")) return route.continue();
+    return route.abort();
+  });
+  if (deployed) await context.addInitScript(() => {
+    const sockets = new Set();
+    window.WebSocket = new Proxy(window.WebSocket, {
+      construct(target, args, newTarget) {
+        const socket = Reflect.construct(target, args, newTarget);
+        if (new URL(socket.url).hostname.endsWith(".livekit.cloud")) {
+          sockets.add(socket);
+          socket.addEventListener("close", () => sockets.delete(socket), { once: true });
+        }
+        return socket;
+      },
+    });
+    window.dropClassroomTestConnection = () => {
+      const open = [...sockets].filter(socket => socket.readyState === WebSocket.OPEN);
+      for (const socket of open) socket.close(4000);
+      return open.length;
+    };
+  });
   const capture = await context.newPage();
   await capture.setContent("<title>Classroom capture fixture</title><h1>Synthetic presentation</h1>");
   const page = await context.newPage();
@@ -94,13 +139,16 @@ async function share(sender, receiver, name) {
 }
 
 try {
-  await new Promise(resolve => server.listen(8844, "127.0.0.1", resolve));
-  const sfu = launchSFU();
-  launch(process.execPath, [resolve(teacherRoot, "classroom/server.mjs")], {
-    ...process.env, CLASSROOM_ORIGIN: origin, PORT: "8845", LIVEKIT_URL: livekitURL,
-    LIVEKIT_API_KEY: "devkey", LIVEKIT_API_SECRET: "secret", CLASSROOM_ACCESS_KEY: accessKey,
-  });
-  await healthy("http://127.0.0.1:7880");
+  let sfu;
+  if (!deployed) {
+    await new Promise(resolve => server.listen(8844, "127.0.0.1", resolve));
+    sfu = launchSFU();
+    launch(process.execPath, [resolve(teacherRoot, "classroom/server.mjs")], {
+      ...process.env, CLASSROOM_ORIGIN: origin, PORT: "8845", LIVEKIT_URL: livekitURL,
+      LIVEKIT_API_KEY: "devkey", LIVEKIT_API_SECRET: "secret", CLASSROOM_ACCESS_KEY: accessKey,
+    });
+    await healthy("http://127.0.0.1:7880");
+  }
   const denied = await healthy(tokenService + "/classrooms", { method: "POST", headers: { Origin: origin } });
   assert.equal(denied.status, 401);
   const { page: teacher } = await profile();
@@ -117,7 +165,7 @@ try {
   await teacher.locator("#full-rewards summary").click();
   await teacher.getByRole("button", { name: "Classroom setup" }).click();
   await teacher.getByLabel("Classroom service URL").fill(tokenService);
-  await teacher.getByLabel("Teacher access key").fill(accessKey);
+  await teacher.getByLabel("Teacher access key").evaluate((input, key) => { input.value = key; }, accessKey);
   await teacher.getByRole("button", { name: "Save setup" }).click();
   await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
   await displayed(teacher, "Call connected.");
@@ -224,14 +272,23 @@ try {
   await displayed(student, "This classroom seat opened on another device.");
   console.log("Read-only Rewards meter, both refreshes, and second-device seat replacement passed.");
 
-  const stopped = new Promise(resolve => sfu.once("exit", resolve));
-  sfu.kill("SIGKILL");
-  await stopped;
+  if (deployed) {
+    await teacher.context().setOffline(true);
+    const dropped = await teacher.evaluate(() => window.dropClassroomTestConnection());
+    assert.ok(dropped > 0, "The teacher had an active cloud signaling connection.");
+  } else {
+    const stopped = new Promise(resolve => sfu.once("exit", resolve));
+    sfu.kill("SIGKILL");
+    await stopped;
+  }
   await teacher.waitForFunction(() => /Reconnecting|disconnected/.test(
     document.querySelector("[data-call-status]").textContent), null, { timeout: 45000 });
   await put(teacher, "Offline recovery");
-  launchSFU();
-  await healthy("http://127.0.0.1:7880");
+  if (deployed) await teacher.context().setOffline(false);
+  else {
+    launchSFU();
+    await healthy("http://127.0.0.1:7880");
+  }
   for (const page of [teacher, second]) {
     await page.waitForFunction(() => /Call reconnected|Call connected|Call disconnected/.test(
       document.querySelector("[data-call-status]").textContent), null, { timeout: 25000 });
@@ -279,5 +336,5 @@ try {
 } finally {
   for (const browser of browsers) await browser.close().catch(() => {});
   for (const child of children) if (child.exitCode === null) child.kill();
-  server.close();
+  if (server.listening) server.close();
 }
