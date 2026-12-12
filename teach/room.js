@@ -1,4 +1,4 @@
-import { classroomRequest, mountClassroom, serviceURL } from "./classroom.js?v=5";
+import { classroomRequest, mountClassroom, serviceURL } from "./classroom.js?v=6";
 import { mountLessonNotes } from "./lesson-notes.js";
 
 const find = selector => document.querySelector(selector);

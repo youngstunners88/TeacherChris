@@ -247,13 +247,17 @@ export function mountClassroom(host, role) {
         current.on(RoomEvent.ParticipantDisconnected, () => {
           if (role === "student") api.onGoal(null);
         });
-        current.on(RoomEvent.Reconnecting, () => {
+        const reconnecting = () => {
+          if (room !== current || !connected) return;
           connected = false;
           controls();
           message("Call dropped. Reconnecting… Board edits stay in this browser.");
           if (role === "student") api.onGoal(null);
-        });
+        };
+        current.on(RoomEvent.SignalReconnecting, reconnecting);
+        current.on(RoomEvent.Reconnecting, reconnecting);
         current.on(RoomEvent.Reconnected, () => {
+          if (room !== current) return;
           connected = true;
           controls();
           message("Call reconnected.");
