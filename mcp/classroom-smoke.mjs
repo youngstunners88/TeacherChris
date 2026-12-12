@@ -1,0 +1,283 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { resolve, extname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+
+const { LIVEKIT_BIN, LIVEKIT_CLIENT, REWARDS_SRC, CHROME_BIN = "/usr/bin/chromium" } = process.env;
+if (!LIVEKIT_BIN || !LIVEKIT_CLIENT || !REWARDS_SRC) throw new Error("Set LIVEKIT_BIN, LIVEKIT_CLIENT and REWARDS_SRC.");
+const origin = "http://127.0.0.1:8844";
+const tokenService = "http://127.0.0.1:8845";
+const livekitURL = "ws://127.0.0.1:7880";
+const accessKey = "synthetic-classroom-smoke-test-key";
+const teacherRoot = fileURLToPath(new URL("..", import.meta.url));
+const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css",
+  ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml" };
+let rewardsRequests = 0;
+const server = createServer(async (request, response) => {
+  const path = new URL(request.url, origin).pathname;
+  const isRewards = path.startsWith("/Rewards/");
+  const root = resolve(isRewards ? REWARDS_SRC : teacherRoot);
+  const relative = isRewards ? path.slice(9) : path.replace(/^\/TeacherChris\//, "");
+  const file = resolve(root, relative.endsWith("/") || !relative ? relative + "index.html" : relative);
+  if (!file.startsWith(root + "/")) return response.writeHead(404).end();
+  if (isRewards) rewardsRequests += 1;
+  try {
+    let value = await readFile(file);
+    if (isRewards && relative === "config.js") {
+      value = value.toString() + "\nwindow.REWARDS_CONFIG.sync.enabled = false;\n";
+    }
+    if (isRewards && relative === "students.js") {
+      const source = value.toString();
+      // Rewards still initializes its own tiers and rosters, with fixture labels only.
+      value = source.replace(/(name:\s*")[^"]+(")/g, '$1Synthetic Learner$2');
+    }
+    response.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream" }).end(value);
+  } catch { response.writeHead(404).end(); }
+});
+const children = [];
+function launch(command, args, env = process.env) {
+  const child = spawn(command, args, { env, stdio: "ignore" });
+  children.push(child);
+  return child;
+}
+function launchSFU() {
+  return launch(LIVEKIT_BIN, ["--dev", "--bind", "127.0.0.1"]);
+}
+async function healthy(url, options) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    try { return await fetch(url, options); }
+    catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+  }
+  throw new Error("A local test service did not start.");
+}
+const browsers = [];
+async function profile(executablePath = CHROME_BIN) {
+  const browser = await chromium.launch({ executablePath, args: [
+    "--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+    "--auto-select-tab-capture-source-by-title=Classroom capture fixture", "--enable-usermedia-screen-capturing",
+  ] });
+  browsers.push(browser);
+  const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
+  const sdk = await readFile(LIVEKIT_CLIENT);
+  await context.route("https://**/*", route => route.abort());
+  // Install the SDK route last so it takes precedence over the external-network block.
+  await context.route("https://cdn.jsdelivr.net/npm/livekit-client@2.25.0/dist/livekit-client.umd.min.js",
+    route => route.fulfill({ contentType: "application/javascript", headers: { "access-control-allow-origin": "*" }, body: sdk }));
+  const capture = await context.newPage();
+  await capture.setContent("<title>Classroom capture fixture</title><h1>Synthetic presentation</h1>");
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  return { context, page };
+}
+
+async function displayed(page, text) {
+  await page.getByText(text, { exact: true }).first().waitFor();
+}
+
+async function put(page, text, button = "Add text") {
+  await page.getByLabel("Board text or card").fill(text);
+  await page.getByRole("button", { name: button, exact: true }).click();
+}
+
+async function share(sender, receiver, name) {
+  await sender.getByRole("button", { name: "Share screen", exact: true }).click();
+  await receiver.locator(`[aria-label="${name} is sharing a screen"] video`).waitFor();
+  await receiver.waitForFunction(label => {
+    const video = document.querySelector(`[aria-label="${label} is sharing a screen"] video`);
+    return video?.videoWidth > 0 && video.readyState >= 2;
+  }, name);
+  await sender.getByRole("button", { name: "Stop sharing" }).click();
+  await receiver.locator(`[aria-label="${name} is sharing a screen"]`).waitFor({ state: "hidden" });
+}
+
+try {
+  await new Promise(resolve => server.listen(8844, "127.0.0.1", resolve));
+  const sfu = launchSFU();
+  launch(process.execPath, [resolve(teacherRoot, "classroom/server.mjs")], {
+    ...process.env, CLASSROOM_ORIGIN: origin, PORT: "8845", LIVEKIT_URL: livekitURL,
+    LIVEKIT_API_KEY: "devkey", LIVEKIT_API_SECRET: "secret", CLASSROOM_ACCESS_KEY: accessKey,
+  });
+  await healthy("http://127.0.0.1:7880");
+  const denied = await healthy(tokenService + "/classrooms", { method: "POST", headers: { Origin: origin } });
+  assert.equal(denied.status, 401);
+  const { page: teacher } = await profile();
+  const { page: student } = await profile(process.env.STUDENT_CHROME_BIN);
+  await teacher.goto(origin + "/TeacherChris/teach/");
+  await teacher.getByRole("button", { name: "New 1-on-1 class" }).click();
+  await teacher.getByLabel("Student name").fill("Synthetic Sky");
+  await teacher.getByRole("button", { name: "Create class" }).click();
+  await teacher.getByRole("button", { name: "Goal settings" }).click();
+  const rewards = teacher.frameLocator("#rewards");
+  await rewards.getByRole("heading", { name: /Dance-break goals/ }).waitFor();
+  await rewards.getByLabel("First goal points").fill("10");
+  await rewards.getByRole("button", { name: "Save", exact: true }).click();
+  await teacher.locator("#full-rewards summary").click();
+  await teacher.getByRole("button", { name: "Classroom setup" }).click();
+  await teacher.getByLabel("Classroom service URL").fill(tokenService);
+  await teacher.getByLabel("Teacher access key").fill(accessKey);
+  await teacher.getByRole("button", { name: "Save setup" }).click();
+  await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
+  await displayed(teacher, "Call connected.");
+  await put(teacher, "Late join sample");
+  await teacher.getByRole("button", { name: "Copy student invite" }).click();
+  await displayed(teacher, "Student invite copied.");
+  const invite = await teacher.evaluate(() => navigator.clipboard.readText());
+  assert.match(invite, /student\.html#service=/);
+  const beforeStudent = rewardsRequests;
+  await student.goto(invite);
+  await displayed(student, "Call connected.");
+  await displayed(student, "Late join sample");
+  assert.equal(rewardsRequests, beforeStudent);
+  assert.equal(await student.locator("#rewards, #lesson-notes, #class-picker, #actions, #goal-settings").count(), 0);
+  assert.equal(await student.evaluate(() => typeof window.TeacherChrisRoom), "undefined");
+  assert.ok(!student.url().includes("#"));
+  const studentKey = new URLSearchParams(new URL(invite).hash.slice(1)).get("invite");
+  assert.equal((await fetch(tokenService + "/classrooms", { method: "POST", headers: {
+    Origin: origin, Authorization: "Bearer " + studentKey,
+  } })).status, 401);
+  console.log("One invite, student isolation, and late join passed.");
+
+  await Promise.all([put(teacher, "Teacher concurrent"), put(student, "Student concurrent")]);
+  await displayed(teacher, "Student concurrent");
+  await displayed(student, "Teacher concurrent");
+  await student.getByRole("button", { name: "Undo my edit" }).click();
+  await teacher.getByText("Student concurrent", { exact: true }).waitFor({ state: "hidden" });
+  await displayed(student, "Teacher concurrent");
+  await put(student, "Movable image card", "Add to tray");
+  const card = teacher.locator("[data-tray] button").getByText("Movable image card");
+  await card.scrollIntoViewIfNeeded();
+  const cardBox = await card.boundingBox();
+  const board = await teacher.locator(".board-sheet").boundingBox();
+  await teacher.mouse.move(cardBox.x + 15, cardBox.y + 10);
+  await teacher.mouse.down();
+  await teacher.mouse.move(board.x + board.width * .42, board.y + board.height * .44, { steps: 10 });
+  await teacher.mouse.up();
+  await student.locator(".board-sheet text").filter({ hasText: "Movable image card" }).waitFor();
+  await student.getByRole("button", { name: "Pen", exact: true }).click();
+  await student.locator(".board-sheet").scrollIntoViewIfNeeded();
+  const studentBoard = await student.locator(".board-sheet").boundingBox();
+  await student.mouse.move(studentBoard.x + 25, studentBoard.y + 110);
+  await student.mouse.down();
+  await student.mouse.move(studentBoard.x + 140, studentBoard.y + 160, { steps: 15 });
+  await student.mouse.up();
+  await teacher.locator("[data-items] polyline").waitFor();
+  const png = await teacher.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 32;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#298577";
+    context.fillRect(0, 0, 32, 32);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await teacher.locator("input[type=file]").setInputFiles({
+    name: "sample.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  await displayed(teacher, "Image added.");
+  await student.locator("[data-items] image").waitFor();
+  const download = student.waitForEvent("download");
+  await student.getByRole("button", { name: "Save board" }).click();
+  assert.equal((await download).suggestedFilename(), "classroom-board.svg");
+  const pen = await student.context().newCDPSession(student);
+  await student.locator(".board-sheet").scrollIntoViewIfNeeded();
+  const rect = await student.locator(".board-sheet").boundingBox();
+  const x = Math.round(rect.x + 45), y = Math.round(rect.y + 85);
+  await pen.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await pen.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 45, y: y + 25 }] });
+  await pen.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await teacher.locator("[data-items] polyline").nth(1).waitFor();
+  await pen.send("Input.dispatchMouseEvent", { type: "mousePressed", pointerType: "pen", x, y, button: "left", buttons: 1, clickCount: 1 });
+  await pen.send("Input.dispatchMouseEvent", { type: "mouseMoved", pointerType: "pen", x: x + 75, y: y + 55, buttons: 1 });
+  await pen.send("Input.dispatchMouseEvent", { type: "mouseReleased", pointerType: "pen", x: x + 75, y: y + 55, button: "left", buttons: 0, clickCount: 1 });
+  await teacher.locator("[data-items] polyline").nth(2).waitFor();
+  console.log("Concurrent edits, own undo, card drag, mouse, touch, stylus, image, and export passed.");
+
+  await teacher.getByRole("button", { name: "Turn on camera" }).click();
+  await student.locator('[aria-label="Teacher camera"] video').waitFor();
+  await student.getByRole("button", { name: "Turn on mic" }).click();
+  await teacher.locator("[data-people] audio").waitFor({ state: "attached" });
+  await share(teacher, student, "Teacher");
+  await share(student, teacher, "Student");
+  console.log("Camera and mic publication and both directions of desktop screen sharing passed.");
+
+  await teacher.getByRole("button", { name: "+5", exact: true }).click();
+  await displayed(student, "5 / 10 points · Round 1");
+  await teacher.getByRole("button", { name: "+5", exact: true }).click();
+  await displayed(student, "10 / 10 · Dance break ready");
+  await teacher.getByRole("button", { name: /Done with the break/ }).click();
+  await displayed(student, "0 / 65 points · Round 2");
+  await student.reload();
+  await displayed(student, "Call connected.");
+  await displayed(student, "Movable image card");
+  await displayed(student, "0 / 65 points · Round 2");
+  await teacher.reload();
+  await displayed(teacher, "Call connected.");
+  await displayed(teacher, "Movable image card");
+
+  const { page: second } = await profile();
+  await second.goto(invite);
+  await displayed(second, "Call connected.");
+  await displayed(second, "Teacher concurrent");
+  await displayed(second, "0 / 65 points · Round 2");
+  await displayed(student, "This classroom seat opened on another device.");
+  console.log("Read-only Rewards meter, both refreshes, and second-device seat replacement passed.");
+
+  const stopped = new Promise(resolve => sfu.once("exit", resolve));
+  sfu.kill("SIGKILL");
+  await stopped;
+  await teacher.waitForFunction(() => /Reconnecting|disconnected/.test(
+    document.querySelector("[data-call-status]").textContent), null, { timeout: 45000 });
+  await put(teacher, "Offline recovery");
+  launchSFU();
+  await healthy("http://127.0.0.1:7880");
+  for (const page of [teacher, second]) {
+    await page.waitForFunction(() => /Call reconnected|Call connected|Call disconnected/.test(
+      document.querySelector("[data-call-status]").textContent), null, { timeout: 25000 });
+    const rejoin = page.getByRole("button", { name: "Rejoin call" });
+    if (await rejoin.isVisible()) {
+      await rejoin.click();
+      await displayed(page, "Call connected.");
+    }
+  }
+  await displayed(second, "Offline recovery");
+  console.log("Dropped call and reconciliation of offline board work passed.");
+
+  await teacher.locator("#lesson-notes summary").click();
+  await teacher.getByLabel("Observable learning goal").fill("describe two pictures");
+  await teacher.getByLabel("Did independently").fill("Described one picture");
+  await teacher.getByLabel("Still needed a prompt").fill("Needed an example for the second picture");
+  await teacher.getByLabel("Try next").fill("Describe a new picture");
+  await teacher.getByLabel("Exercise link").fill("https://example.com/synthetic-exercise");
+  await teacher.getByLabel("Warm-up prompt").fill("Name three actions");
+  await teacher.getByRole("button", { name: "Save closeout" }).click();
+  await displayed(teacher, "Closeout saved to Rewards Lesson Log.");
+  await teacher.getByRole("button", { name: "Draft parent recap" }).click();
+  await teacher.getByLabel("Review and edit parent recap").fill("Reviewed synthetic recap");
+  await teacher.getByRole("button", { name: "Copy reviewed recap" }).click();
+  assert.equal(await teacher.evaluate(() => navigator.clipboard.readText()), "Reviewed synthetic recap");
+  await teacher.getByRole("button", { name: "Leave classroom" }).click();
+  await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
+  await displayed(teacher, "Call connected.");
+  await teacher.getByText("Warm-up: Name three actions", { exact: false }).waitFor();
+  assert.equal(await teacher.getByRole("link", { name: "Open exercise" }).getAttribute("href"),
+    "https://example.com/synthetic-exercise");
+  await teacher.getByLabel("Can do it again without help?").selectOption("yes");
+  await teacher.getByLabel("Observable learning goal").fill("describe a new picture");
+  await teacher.getByLabel("Did independently").fill("Described a new picture");
+  await teacher.getByLabel("Still needed a prompt").fill("None");
+  await teacher.getByLabel("Try next").fill("Add a sentence");
+  await teacher.getByRole("button", { name: "Save closeout" }).click();
+  await displayed(teacher, "Closeout saved to Rewards Lesson Log.");
+  assert.equal(await teacher.evaluate(() => {
+    const frame = document.querySelector("#rewards").contentWindow;
+    const { classId, students } = frame.TeacherChrisRewards.snapshot();
+    return frame.TeacherChrisRewards.lessonHistory({ classId, studentId: students[0].id })[0].teacherChris.repeat;
+  }), "yes");
+  console.log("Closeout, reviewed recap, next lesson, and independent retest passed.");
+} finally {
+  for (const browser of browsers) await browser.close().catch(() => {});
+  for (const child of children) if (child.exitCode === null) child.kill();
+  server.close();
+}

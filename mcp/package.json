@@ -6,7 +6,8 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node smoke.mjs"
+    "test": "node smoke.mjs",
+    "test:classroom": "node classroom-smoke.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",

@@ -1,0 +1,393 @@
+const width = 960;
+const height = 540;
+const namespace = "http://www.w3.org/2000/svg";
+const palette = ["#223449", "#226c83", "#af4351", "#38704e"];
+const idPattern = /^[a-f0-9-]{36}$/;
+const itemLimit = 200;
+const imageLimit = 95000;
+const boardLimit = 1800000;
+const cachePrefix = "tc-board:";
+const cacheLifetime = 24 * 60 * 60 * 1000;
+const number = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
+const point = value => Array.isArray(value) && value.length === 2 &&
+  number(value[0], width) && number(value[1], height);
+const label = (value, max) => typeof value === "string" && value.length > 0 && value.length <= max;
+const clamp = (value, max) => Math.max(0, Math.min(Math.round(value), max));
+const newer = (a, b) => !b || a.clock > b.clock || (a.clock === b.clock && a.actor > b.actor);
+
+function cleanOperation(op) {
+  if (!op || typeof op.id !== "string" || typeof op.actor !== "string" ||
+    !idPattern.test(op.id) || !idPattern.test(op.actor) ||
+    !Number.isSafeInteger(op.clock) || !number(op.clock, 1e12)) return null;
+  const result = { id: op.id, actor: op.actor, clock: op.clock, item: null };
+  if (op.item === null) return result;
+  const item = op.item;
+  if (!item || !number(item.x, width) || !number(item.y, height)) return null;
+  const { kind, x, y } = item;
+  const base = { kind, x, y };
+  if (kind === "ink" && palette.includes(item.color) && Array.isArray(item.points) &&
+    item.points.length > 0 && item.points.length <= 1200 && item.points.every(point)) {
+    result.item = { ...base, color: item.color, points: item.points };
+  } else if (kind === "card" && label(item.text, 90) && typeof item.tray === "boolean") {
+    result.item = { ...base, text: item.text, tray: item.tray };
+  } else if (kind === "text" && label(item.text, 180)) {
+    result.item = { ...base, text: item.text };
+  } else if (kind === "image" && label(item.source, imageLimit) &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(item.source) && number(item.h, 200) && item.h >= 10) {
+    result.item = { ...base, source: item.source, h: item.h };
+  }
+  return result.item ? result : null;
+}
+
+function svgNode(tag, attrs = {}) {
+  const node = document.createElementNS(namespace, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  return node;
+}
+
+function drawItem(item) {
+  const node = svgNode("g");
+  const { kind, x, y } = item;
+  if (kind === "ink") {
+    const points = item.points.map(([px, py]) => `${px + x - item.points[0][0]},${py + y - item.points[0][1]}`);
+    if (points.length === 1) points.push(points[0]);
+    node.append(svgNode("polyline", { points: points.join(" "), fill: "none", stroke: item.color,
+      "stroke-width": 4, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  } else if (kind === "image") {
+    node.append(svgNode("image", { x, y, width: 200, height: item.h, href: item.source }));
+  } else {
+    const card = kind === "card";
+    const lines = item.text.match(/[^\n]{1,30}|\n/g)?.filter(line => line !== "\n") ?? [];
+    const w = 355;
+    node.append(svgNode("rect", { x, y, width: w, height: 16 + lines.length * 24, rx: 9,
+      fill: card ? "#ffedab" : "#ffffff", stroke: card ? "#dab765" : "#dce5ef" }));
+    lines.forEach((line, index) => {
+      const text = svgNode("text", { x: x + 10, y: y + 24 + index * 24, fill: palette[0],
+        "font-size": 18, "font-family": "system-ui,sans-serif" });
+      text.textContent = line;
+      node.append(text);
+    });
+  }
+  return node;
+}
+
+export function mountBoard(host, send) {
+  host.innerHTML = `
+    <div class="board-controls">
+      <div class="actions" aria-label="Board tools">
+        <button type="button" data-tool="select" aria-pressed="true">Select</button>
+        <button type="button" data-tool="ink" aria-pressed="false">Pen</button>
+        <label>Ink <select data-color aria-label="Ink color">
+          <option value="0">Black</option><option value="1">Blue</option>
+          <option value="2">Red</option><option value="3">Green</option>
+        </select></label>
+        <button type="button" data-image>Add image</button>
+        <input type="file" data-file accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+        <button type="button" data-undo disabled>Undo my edit</button>
+        <button type="button" data-export>Save board</button>
+      </div>
+      <form class="actions">
+        <input aria-label="Board text or card" placeholder="Type a note or teaching card" maxlength="180" required>
+        <button name="add" value="text">Add text</button>
+        <button name="add" value="card">Add to tray</button>
+      </form>
+      <div class="actions">
+        <button type="button" data-place disabled>Move selected card</button>
+        <button type="button" data-delete disabled>Delete selected</button>
+      </div>
+    </div>
+    <svg class="board-sheet" viewBox="0 0 960 540" aria-label="Shared whiteboard">
+      <defs><pattern id="paper-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+        <circle cx="12" cy="12" r="1" fill="#d2dce8"/>
+      </pattern></defs>
+      <rect width="960" height="540" fill="#f8fbff"/><rect width="960" height="540" fill="url(#paper-dots)"/>
+      <g data-items></g><g data-preview></g>
+    </svg>
+    <div class="board-tray"><strong>Card tray</strong><div data-tray aria-label="Cards in tray"></div></div>
+    <p role="status" data-board-status></p>`;
+
+  const find = selector => host.querySelector(selector);
+  const surface = find("svg");
+  const layer = find("[data-items]");
+  const preview = find("[data-preview]");
+  const tray = find("[data-tray]");
+  const status = find("[data-board-status]");
+  const place = find("[data-place]");
+  const remove = find("[data-delete]");
+  const undo = find("[data-undo]");
+  const actor = crypto.randomUUID();
+  const edits = new Map();
+  const history = [];
+  let key, role, tool = "select", clock = 0, selected, gesture;
+
+  function updateControls() {
+    const item = edits.get(selected)?.item;
+    place.disabled = item?.kind !== "card";
+    place.textContent = item?.tray ? "Move card to board" : "Return card to tray";
+    remove.disabled = !item;
+    undo.disabled = !history.some(({ op }) => edits.get(op.id) === op);
+    for (const button of host.querySelectorAll("[data-tool]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+    }
+  }
+
+  function render() {
+    layer.replaceChildren();
+    tray.replaceChildren();
+    const ordered = [...edits.values()].sort((a, b) => a.id.localeCompare(b.id));
+    for (const { id, item } of ordered) {
+      if (!item) continue;
+      const node = item.tray ? document.createElement("button") : drawItem(item);
+      node.dataset.id = id;
+      node.classList.toggle("board-selected", selected === id);
+      if (item.tray) {
+        node.type = "button";
+        node.textContent = item.text;
+        node.setAttribute("aria-pressed", String(selected === id));
+        tray.append(node);
+      } else {
+        layer.append(node);
+      }
+    }
+    updateControls();
+  }
+
+  function persist() {
+    const data = JSON.stringify({ updated: Date.now(), edits: [...edits.values()] });
+    try { localStorage.setItem(key, data); }
+    catch {
+      status.textContent = "This browser could not save a recovery copy. Save the board before leaving.";
+    }
+  }
+
+  function merge(operations, save = true) {
+    if (!Array.isArray(operations) || operations.length > itemLimit) return;
+    let changed = false;
+    for (const value of operations) {
+      const op = cleanOperation(value);
+      if (!op || !newer(op, edits.get(op.id))) continue;
+      clock = Math.max(clock, op.clock);
+      edits.set(op.id, op);
+      changed = true;
+    }
+    if (changed) {
+      // Identical ordering keeps the same objects if simultaneous edits hit the cap.
+      const ordered = [...edits.values()].sort((a, b) => a.id.localeCompare(b.id));
+      let remaining = boardLimit - 2;
+      for (const [index, op] of ordered.entries()) {
+        remaining -= JSON.stringify(op).length + 1;
+        if (index >= itemLimit || remaining < 0) edits.delete(op.id);
+      }
+      if (save) persist();
+      render();
+    }
+  }
+
+  function change(id, item, record = true) {
+    const previous = edits.get(id);
+    const op = { id, item, actor, clock: ++clock };
+    const candidate = [...edits.values()].filter(value => value.id !== id).concat(op);
+    if (candidate.length > itemLimit || JSON.stringify(candidate).length > boardLimit) {
+      status.textContent = "The board is full. Save your work and start a fresh classroom for more space.";
+      return;
+    }
+    edits.set(id, op);
+    if (record) history.push({ op, before: previous?.item ?? null });
+    render();
+    persist();
+    send([op]);
+    return op;
+  }
+
+  function add(item) {
+    selected = crypto.randomUUID();
+    tool = "select";
+    change(selected, item);
+  }
+
+  function locationOf(event) {
+    const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(surface.getScreenCTM().inverse());
+    return [clamp(p.x, width), clamp(p.y, height)];
+  }
+
+  function move(item, x, y, tray = false) {
+    const maxX = item.kind === "ink" ? width : width - (item.kind === "image" ? 200 : 355);
+    const maxY = item.kind === "ink" ? height : height - (item.kind === "image" ? item.h : 160);
+    return { ...item, x: clamp(x, maxX), y: clamp(y, maxY), ...(item.kind === "card" && { tray }) };
+  }
+
+  surface.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const start = locationOf(event);
+    if (tool === "ink") {
+      gesture = { points: [start], start, color: palette[Number(find("[data-color]").value)] };
+    } else {
+      selected = event.target.closest("[data-id]")?.dataset.id;
+      const op = edits.get(selected);
+      render();
+      if (!op?.item) return;
+      gesture = { op, start };
+    }
+    host.setPointerCapture(event.pointerId);
+  });
+
+  tray.addEventListener("pointerdown", event => {
+    const button = event.target.closest("[data-id]");
+    if (!event.isPrimary || event.button !== 0 || !button) return;
+    selected = button.dataset.id;
+    tool = "select";
+    gesture = { op: edits.get(selected), start: locationOf(event), fromTray: true };
+    updateControls();
+    host.setPointerCapture(event.pointerId);
+  });
+  tray.addEventListener("click", event => {
+    const button = event.target.closest("[data-id]");
+    if (!button) return;
+    selected = button.dataset.id;
+    tool = "select";
+    render();
+  });
+
+  host.addEventListener("pointermove", event => {
+    if (!gesture || !event.isPrimary) return;
+    const [x, y] = locationOf(event);
+    const { start, points, color, op, fromTray } = gesture;
+    if (points) {
+      for (const sample of event.getCoalescedEvents?.() || []) {
+        if (points.length < 1199) points.push(locationOf(sample));
+      }
+      if (points.length < 1200) points.push([x, y]);
+      preview.replaceChildren(drawItem({ kind: "ink", color, points, x: start[0], y: start[1] }));
+    } else {
+      const item = op.item;
+      const next = fromTray ? move(item, x, y) : move(item, item.x + x - start[0], item.y + y - start[1]);
+      preview.replaceChildren(drawItem(next));
+    }
+  });
+
+  host.addEventListener("pointerup", event => {
+    if (!gesture || !event.isPrimary) return;
+    const { points, op, start, color, fromTray } = gesture;
+    gesture = undefined;
+    preview.replaceChildren();
+    const [x, y] = locationOf(event);
+    if (points) {
+      change(crypto.randomUUID(), { kind: "ink", color, points, x: start[0], y: start[1] });
+    } else if (edits.get(op.id) === op) {
+      const rect = surface.getBoundingClientRect();
+      const onBoard = event.clientX >= rect.left && event.clientX <= rect.right &&
+        event.clientY >= rect.top && event.clientY <= rect.bottom;
+      const trayRect = tray.parentElement.getBoundingClientRect();
+      const onTray = event.clientX >= trayRect.left && event.clientX <= trayRect.right &&
+        event.clientY >= trayRect.top && event.clientY <= trayRect.bottom;
+      const item = op.item;
+      if (onTray && !fromTray && item.kind === "card") change(op.id, { ...item, tray: true });
+      else if (onBoard && fromTray) change(op.id, move(item, x, y));
+      else if (onBoard && Math.hypot(x - start[0], y - start[1]) > 2) {
+        change(op.id, move(item, item.x + x - start[0], item.y + y - start[1]));
+      } else render();
+    }
+  });
+  for (const event of ["pointercancel", "lostpointercapture"]) host.addEventListener(event, () => {
+    gesture = undefined;
+    preview.replaceChildren();
+  });
+
+  for (const button of host.querySelectorAll("[data-tool]")) button.onclick = () => {
+    tool = button.dataset.tool;
+    updateControls();
+  };
+  find("form").onsubmit = event => {
+    event.preventDefault();
+    const input = event.currentTarget.querySelector("input");
+    const text = input.value.trim();
+    if (!text) return;
+    const kind = event.submitter?.value === "card" ? "card" : "text";
+    const offset = edits.size % 8;
+    const x = role === "student" ? 565 - offset * 15 : 28 + offset * 24;
+    const item = { kind, x, y: 28 + offset * 29,
+      text: text.slice(0, kind === "card" ? 90 : 180) };
+    if (kind === "card") item.tray = true;
+    add(item);
+    input.value = "";
+  };
+  place.onclick = () => {
+    const item = edits.get(selected)?.item;
+    if (item?.kind === "card") change(selected, { ...item, tray: !item.tray });
+  };
+  remove.onclick = () => change(selected, null);
+  undo.onclick = () => {
+    while (history.length) {
+      const { op, before } = history.pop();
+      if (edits.get(op.id) !== op) continue;
+      const replacement = change(op.id, before, false);
+      const prior = history.findLast(entry => entry.op.id === op.id && entry.op.item === before);
+      if (prior && replacement) prior.op = replacement;
+      break;
+    }
+    updateControls();
+  };
+
+  const fileInput = find("[data-file]");
+  find("[data-image]").onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    fileInput.value = "";
+    if (!file) return;
+    try {
+      if (file.size > 12_000_000 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw Error();
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 420 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d", { alpha: false });
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const source = canvas.toDataURL("image/jpeg", .72);
+      if (source.length > imageLimit) throw Error();
+      add({ kind: "image", x: role === "student" ? 610 : 60, y: 50, h: Math.max(10, clamp(200 * canvas.height / canvas.width, 200)),
+        source });
+      status.textContent = "Image added.";
+    } catch { status.textContent = "Choose a smaller PNG, JPEG, WebP, or GIF image."; }
+  };
+
+  find("[data-export]").onclick = () => {
+    const copy = surface.cloneNode(true);
+    copy.removeAttribute("class");
+    copy.setAttribute("width", width);
+    copy.setAttribute("height", height);
+    copy.querySelector("[data-preview]").remove();
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "classroom-board.svg";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+
+  return {
+    open(room, participantRole) {
+      role = participantRole;
+      key = `${cachePrefix}${role}:${room}`;
+      edits.clear();
+      history.length = 0;
+      clock = 0;
+      selected = undefined;
+      status.textContent = "";
+      try {
+        for (const savedKey of Object.keys(localStorage)) {
+          if (!savedKey.startsWith(cachePrefix)) continue;
+          const saved = JSON.parse(localStorage.getItem(savedKey));
+          if (!saved?.updated || Date.now() - saved.updated > cacheLifetime) localStorage.removeItem(savedKey);
+          else if (savedKey === key) merge(saved.edits, false);
+        }
+      } catch { /* A peer can restore the board. */ }
+      render();
+    },
+    merge,
+    snapshot: () => [...edits.values()],
+  };
+}

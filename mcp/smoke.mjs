@@ -32,6 +32,8 @@ async function portFromProfile() {
   throw new Error("Chromium did not start its debugging endpoint.");
 }
 
+const syntheticRoster = body => body.replace(/(name:\s*")[^"]+(")/g, '$1Synthetic Learner$2');
+
 async function fixture(route, root, relative, config = false) {
   const path = resolve(root, relative || "index.html");
   if (!path.startsWith(resolve(root) + sep)) return route.abort();
@@ -42,6 +44,10 @@ async function fixture(route, root, relative, config = false) {
       body: body + "\nwindow.REWARDS_CONFIG.sync.enabled = false;\n",
     });
   }
+  if (relative === "students.js") return route.fulfill({
+    contentType: "application/javascript",
+    body: syntheticRoster(await readFile(path, "utf8")),
+  });
   return route.fulfill({ path });
 }
 
@@ -63,11 +69,12 @@ try {
     if (url.pathname.startsWith("/Rewards/")) {
       const path = url.pathname.slice("/Rewards/".length);
       if (!deployed) return fixture(route, rewards, path, path === "config.js");
-      if (path !== "config.js") return route.continue();
+      if (path !== "config.js" && path !== "students.js") return route.continue();
       const response = await route.fetch();
       return route.fulfill({
         response,
-        body: (await response.text()) + "\nwindow.REWARDS_CONFIG.sync.enabled = false;\n",
+        body: path === "students.js" ? syntheticRoster(await response.text()) :
+          (await response.text()) + "\nwindow.REWARDS_CONFIG.sync.enabled = false;\n",
       });
     }
     return route.abort();

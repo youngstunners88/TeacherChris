@@ -1,14 +1,42 @@
 # TeacherChris
 
-The [teaching room](https://youngstunners88.github.io/TeacherChris/teach/) puts a Rewards toolbar beside LiveKit Meet. The existing portfolio stays at the site root.
+The [teaching room](https://youngstunners88.github.io/TeacherChris/teach/) pairs LiveKit with the existing Rewards toolbar. Use the browser profile you already use for Rewards on GitHub Pages.
 
-1. Open the teaching room in the browser profile you use for Rewards on GitHub Pages.
-2. Select a Rewards class, click **Start a call**, and join in LiveKit Meet. Use **Copy invite** to share the call with students.
-3. Select a student, then tap **+1**, **+2**, **+3**, **+5**, or **Warning**. When the dance break is ready, take the break and click **Done with the break · Start next goal**.
+## Run a shared lesson
 
-The class meter updates with each action. **Open full Rewards** shows the original Rewards interface. If your browser blocks embedded camera or microphone access, use **Open call in a separate tab** and arrange the windows side by side. Use the Meet link for student video access. The teaching-room URL provides teacher controls using the current browser's Rewards data.
+1. Select a Rewards class and student, then click **Start lesson** and **Copy student invite**. The first use opens **Classroom setup** for the teacher's service URL and access key. Keep the invite within the lesson.
+2. The student opens the link in their browser. Both participants can turn on their mic or camera, share or stop sharing a screen, and work on the same board. A presenter can hand over by stopping their share and asking the other participant to start. If screen capture is unavailable, either person can add a picture to the board.
+3. Pick **Pen** for handwriting, type a note, or add a teaching card to the tray. Drag a card onto the board and back, or use the selected-card button. Select and drag board items to move them. **Undo my edit** applies only to your edits that the other participant has not overwritten. **Save board** downloads an SVG of the visible board.
+4. Award **+1**, **+2**, **+3**, **+5**, or **Warning** in the teacher toolbar. A one-student Rewards class automatically selects that student and supplies their read-only dance-break meter. **Goal settings** opens Rewards' own settings. For a group roster, no individual dance-break meter is published.
+5. Open **Lesson goal & closeout**. Write the observable goal and fill the three short observations before saving. Optionally add the exercise and warm-up. Review and edit the parent recap before copying it. Start the next lesson to see the last closeout and mark how the student performed the follow-up task.
 
-The room loads the existing Rewards deployment from the same GitHub Pages origin. The adapter calls the deployed app's actions in its own frame. Local storage, migrations, and cloud sync stay in Rewards. Data stored under a different origin, such as an Electron app or a custom host, is available here only through the existing sync or backup/restore. Use one teacher session per class during the lesson to avoid concurrent updates colliding under Rewards' existing merge behavior.
+**LiveKit Meet fallback** continues to offer the previous video-only invite. Use **Open call in a separate tab** if the browser blocks the embedded camera or microphone. The teacher can still use Rewards and the lesson notes with the fallback.
+
+## Recovery and storage
+
+- LiveKit attempts to reconnect a dropped call. **Rejoin call** requests a fresh token when a connection ends. A refresh in the same tab rejoins using that tab's session. Camera, microphone, and screen sharing controls stay available after rejoining. A fresh connection starts with media off.
+- Opening the invite in another browser or on another device moves the student seat to that browser. Its board catches up from the teacher, or either participant's retained browser copy. Open the original invite after closing the student tab. The link admits one active student seat and can be reused for up to eight hours.
+- Board edits merge by item. Concurrent changes to the same item have a deterministic winner. Each browser keeps a local recovery copy, and expired local copies are removed on the next board open. If both browser copies are lost, an exported SVG preserves a view of the work. Board snapshots, camera, and microphones use the configured LiveKit deployment.
+- Rewards remains the source of truth for students, avatars, points, dance rounds, and saved closeouts. The app reads Rewards from the same GitHub Pages origin and writes saved closeouts through Rewards' existing Lesson Log. An unsaved draft stays in the teacher's browser. On another teacher device, the roster, scores, and saved Lesson Log depend on Rewards sync or backup and restore. Use one teacher session per class to avoid colliding Rewards updates.
+- Keep the teacher's Rewards profile separate from the student's browser profile. Student links use a URL fragment and the student page loads no Rewards frame. Only the one-on-one class meter is sent to the student. The service takes no student names, lesson notes, or board content.
+
+## Host the classroom service
+
+GitHub Pages serves the classroom UI. The token service needs a separate Node.js 20+ HTTPS host and a LiveKit Cloud project or self-hosted LiveKit deployment. Configure the host's environment with:
+
+| Variable | Value |
+| --- | --- |
+| `LIVEKIT_URL` | The project's HTTPS-protected WebSocket URL, beginning with `wss://` |
+| `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Server-side credentials for that project |
+| `CLASSROOM_ACCESS_KEY` | A random teacher key of at least 32 URL-safe characters. Generate one with `openssl rand -hex 32`. |
+| `CLASSROOM_ORIGIN` | Browser origin. Defaults to `https://youngstunners88.github.io`. |
+| `PORT`, `BIND_HOST` | Defaults to `8787`, `127.0.0.1`. Set the bind address for the hosting provider if needed. |
+
+Run `node classroom/server.mjs` behind the HTTPS endpoint, then enter that endpoint and the teacher access key under **Classroom setup**. Keep environment values in the hosting service's secret store. Configure the proxy to forward the Authorization header and avoid logging it. The classroom service is stateless. Keep the same LiveKit signing secret to honor existing invitations during restarts.
+
+## Interaction references
+
+[REA](https://github.com/morluto/rea) describes an evidence-first workflow. The app uses its observe, identify, and reproduce-behavior steps with public documentation. [ClassIn's student page](https://www.classin.com/students/) shows a two-way board and file sharing, and its [student and teacher manuals](https://www.classin.com/classin-student-manual-a-step-by-step-guide-to-getting-started/) document turn-taking and student authorization. TeacherChris gives both one-on-one participants board tools and a presenter control. The movable tray cards are a TeacherChris interaction derived from the public examples of shared teaching materials.
 
 ## One-on-one classes
 
@@ -50,3 +78,16 @@ Use this profile for the lesson and keep exactly one teaching room open. Configu
 ## Verify
 
 Run `REWARDS_SRC=/absolute/path/to/Rewards/src npm test --prefix mcp` with Chromium installed. Set `CHROME_BIN` to select a different browser executable. The test uses an isolated browser profile, disables Rewards cloud sync, and uses a stand-in for the call frame. Run `DEPLOYED=1 npm test --prefix mcp` to exercise the published TeacherChris and Rewards files with the same isolation.
+
+Run the two-browser classroom test with `LIVEKIT_BIN` set to the LiveKit server
+binary, `LIVEKIT_CLIENT` set to the pinned 2.25.0 UMD browser client, and
+`REWARDS_SRC` set to the existing Rewards source directory.
+
+```sh
+LIVEKIT_BIN=/path/to/livekit-server \
+LIVEKIT_CLIENT=/path/to/livekit-client.umd.min.js \
+REWARDS_SRC=/path/to/Rewards/src npm run test:classroom --prefix mcp
+```
+
+This starts isolated Chromium profiles and a loopback LiveKit server using its
+development credentials. It disables Rewards sync and uses synthetic test data.

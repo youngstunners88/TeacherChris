@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>Teaching room · Teacher Chris</title>
-  <link rel="stylesheet" href="./room.css?v=3">
-  <script type="module" src="./room.js?v=3"></script>
+  <link rel="stylesheet" href="./room.css?v=4">
+  <script type="module" src="./room.js?v=4"></script>
 </head>
 <body>
   <header>
@@ -26,8 +27,34 @@
       </div>
     </form>
   </dialog>
+  <dialog id="classroom-setup">
+    <form id="classroom-setup-form">
+      <h2>Classroom setup</h2>
+      <label>Classroom service URL <input name="endpoint" type="url" required autocomplete="off"></label>
+      <label>Teacher access key <input name="key" type="password" required autocomplete="off"></label>
+      <p id="setup-error" role="alert"></p>
+      <div class="actions">
+        <button id="cancel-setup" type="button">Cancel</button>
+        <button type="submit">Save setup</button>
+      </div>
+    </form>
+  </dialog>
   <main>
-    <section class="call" aria-label="LiveKit call">
+    <div class="lesson-main">
+    <section class="call" id="lesson-launch" aria-label="Start lesson">
+      <div class="call-bar">
+        <button id="start-lesson" type="button" disabled>Start lesson</button>
+        <button id="copy-classroom" type="button" hidden>Copy student invite</button>
+        <button id="end-lesson" type="button" hidden>Leave classroom</button>
+        <button id="setup-classroom" type="button">Classroom setup</button>
+        <span id="lesson-status" role="status"></span>
+        <p id="lesson-meter" hidden></p>
+      </div>
+    </section>
+    <div id="classroom" hidden></div>
+    <details id="legacy-call" open>
+      <summary>LiveKit Meet fallback</summary>
+      <section class="call" aria-label="LiveKit call">
       <div class="call-bar">
         <strong>LiveKit Meet</strong>
         <button id="open-meet" type="button">Start a call</button>
@@ -36,12 +63,15 @@
         <span id="call-status" role="status"></span>
       </div>
       <iframe id="meet" title="LiveKit Meet" allow="camera https://meet.livekit.io; microphone https://meet.livekit.io; display-capture https://meet.livekit.io; autoplay https://meet.livekit.io; fullscreen https://meet.livekit.io" allowfullscreen hidden></iframe>
-    </section>
+      </section>
+    </details>
+    </div>
     <aside aria-label="Classroom rewards">
       <section class="goal" aria-labelledby="goal-title">
         <h2 id="goal-title">Dance break</h2>
         <progress id="goal-progress" aria-labelledby="goal-title" max="1" value="0"></progress>
         <p id="goal-count">Waiting for Rewards…</p>
+        <button id="goal-settings" type="button" disabled>Goal settings</button>
         <button id="acknowledge" type="button" hidden>Done with the break · Start next goal</button>
       </section>
       <section class="toolbar" aria-labelledby="tools-title">
@@ -57,6 +87,10 @@
         <button id="choose-avatar" type="button" disabled>Choose avatar</button>
         <p id="status" role="status">Loading Rewards…</p>
       </section>
+      <details id="lesson-notes">
+        <summary>Lesson goal &amp; closeout</summary>
+        <div id="lesson-notes-content"></div>
+      </details>
       <details id="full-rewards">
         <summary>Open full Rewards</summary>
         <iframe id="rewards" title="Rewards" src="/Rewards/"></iframe>

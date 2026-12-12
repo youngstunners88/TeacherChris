@@ -1,3 +1,6 @@
+import { classroomRequest, mountClassroom, serviceURL } from "./classroom.js";
+import { mountLessonNotes } from "./lesson-notes.js";
+
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
 const classPicker = find("#class-picker");
@@ -18,10 +21,160 @@ let selectedId;
 let lastSnapshot = "";
 let lastRoster = "";
 
+const classroomHost = find("#classroom");
+const classroom = mountClassroom(classroomHost, "teacher");
+const notes = mountLessonNotes(find("#lesson-notes-content"), (method, args) => {
+  if (!bridge) throw new Error("Rewards is unavailable.");
+  return bridge[method](args);
+});
+const setup = find("#classroom-setup");
+const setupForm = find("#classroom-setup-form");
+const startLesson = find("#start-lesson");
+const copyClassroom = find("#copy-classroom");
+const endLesson = find("#end-lesson");
+const lessonStatus = find("#lesson-status");
+const goalSettings = find("#goal-settings");
+const lessonMeter = find("#lesson-meter");
+let classroomConfig = readSession("tc-setup");
+let activeLesson = readSession("tc-teacher-session");
+let starting = false;
+
+function readSession(key) {
+  try { return JSON.parse(sessionStorage.getItem(key)); }
+  catch { return null; }
+}
+
+function storeSession(key, value) {
+  try {
+    if (value) sessionStorage.setItem(key, JSON.stringify(value));
+    else sessionStorage.removeItem(key);
+  } catch {
+    lessonStatus.textContent = "This browser could not retain the classroom on refresh.";
+  }
+}
+
+function selection() {
+  return current && selectedId ? { classId: current.classId, studentId: selectedId } : undefined;
+}
+
+function updateClassroom() {
+  const selected = selection();
+  startLesson.hidden = Boolean(activeLesson);
+  startLesson.disabled = starting || !selected;
+  copyClassroom.hidden = !activeLesson;
+  endLesson.hidden = !activeLesson;
+  classroomHost.hidden = !activeLesson;
+  classPicker.disabled = !current || Boolean(activeLesson);
+  newSolo.disabled = !current || Boolean(activeLesson);
+  goalSettings.disabled = !current;
+  lessonMeter.hidden = !activeLesson || !current;
+  lessonMeter.textContent = current ? "Dance break · " + find("#goal-count").textContent : "";
+  notes.show(selected);
+  const sameStudent = current?.classId === activeLesson?.classId &&
+    current?.students.some(student => student.id === activeLesson?.studentId);
+  if (activeLesson) classroom.publishGoal(sameStudent && current?.students.length === 1 ? current.goal : null);
+}
+
+function showSetup() {
+  setupForm.reset();
+  find("#setup-error").textContent = "";
+  setupForm.elements.endpoint.value = classroomConfig?.endpoint || "";
+  setup.showModal();
+}
+
+find("#setup-classroom").onclick = showSetup;
+find("#cancel-setup").onclick = () => setup.close();
+setupForm.onsubmit = event => {
+  event.preventDefault();
+  try {
+    const endpoint = serviceURL(setupForm.elements.endpoint.value);
+    const key = setupForm.elements.key.value.trim();
+    if (!/^[A-Za-z0-9_-]{32,256}$/.test(key)) throw new Error("Enter the teacher access key for this service.");
+    classroomConfig = { endpoint, key };
+    storeSession("tc-setup", classroomConfig);
+    setupForm.reset();
+    setup.close();
+    lessonStatus.textContent = "Classroom setup saved for this tab.";
+  } catch (error) { find("#setup-error").textContent = error.message; }
+};
+
+function joinClassroom() {
+  find("#legacy-call").open = false;
+  const meet = find("#meet");
+  if (!meet.hidden) {
+    meet.removeAttribute("src");
+    meet.hidden = true;
+    find("#open-meet").hidden = false;
+    find("#meet-link").hidden = true;
+    find("#copy-invite").hidden = true;
+    find("#call-status").textContent = "";
+  }
+  updateClassroom();
+  classroom.join({ endpoint: activeLesson.endpoint, capability: activeLesson.teacher });
+}
+
+startLesson.onclick = async () => {
+  const selected = selection();
+  if (!selected || starting) return;
+  if (!classroomConfig) return showSetup();
+  starting = true;
+  startLesson.disabled = true;
+  lessonStatus.textContent = "Starting classroom…";
+  try {
+    const { endpoint, key } = classroomConfig;
+    const invite = await classroomRequest(endpoint, "/classrooms", key);
+    if (selected.classId !== current?.classId || selected.studentId !== selectedId) {
+      throw new Error("The Rewards selection changed. Start the lesson again for the correct student.");
+    }
+    notes.finish();
+    notes.reopen(selected);
+    activeLesson = { ...invite, ...selected, endpoint };
+    storeSession("tc-teacher-session", activeLesson);
+    lessonStatus.textContent = "Invite one student. The link is valid for eight hours.";
+    joinClassroom();
+  } catch (error) {
+    lessonStatus.textContent = error.message === "Failed to fetch"
+      ? "Cannot reach the classroom service. LiveKit Meet is available below." : error.message;
+  } finally {
+    starting = false;
+    updateClassroom();
+  }
+};
+
+copyClassroom.onclick = async () => {
+  const invite = new URL("./student.html", location.href);
+  invite.hash = new URLSearchParams({ service: activeLesson.endpoint, invite: activeLesson.student }).toString();
+  try {
+    await navigator.clipboard.writeText(invite.href);
+    lessonStatus.textContent = "Student invite copied.";
+  } catch {
+    const input = document.createElement("input");
+    input.readOnly = true;
+    input.value = invite.href;
+    copyClassroom.after(input);
+    input.select();
+    input.addEventListener("blur", () => input.remove(), { once: true });
+    lessonStatus.textContent = "Student invite selected. Copy it with your keyboard.";
+  }
+};
+
+endLesson.onclick = () => {
+  notes.finish();
+  activeLesson = null;
+  storeSession("tc-teacher-session", null);
+  classroom.disconnect().catch(() => {});
+  updateClassroom();
+  lessonStatus.textContent = "You left the classroom.";
+};
+
+if (activeLesson) joinClassroom();
+
+
 function updateActions() {
   const enabled = current?.students.some(student => student.id === selectedId);
   for (const button of actionButtons) button.disabled = !enabled;
   avatarButton.disabled = !enabled;
+  updateClassroom();
   avatarButton.textContent = current?.students.find(student => student.id === selectedId)?.avatarUrl
     ? "Change avatar"
     : "Choose avatar";
@@ -35,6 +188,8 @@ function show(snapshot) {
   if (signature === lastSnapshot) return;
   lastSnapshot = signature;
   if (current?.classId !== snapshot.classId) selectedId = undefined;
+  if (activeLesson?.classId === snapshot.classId &&
+      snapshot.students.some(student => student.id === activeLesson.studentId)) selectedId = activeLesson.studentId;
   if (!snapshot.students.some(student => student.id === selectedId)) {
     selectedId = snapshot.students.length === 1 ? snapshot.students[0].id : undefined;
   }
@@ -157,14 +312,18 @@ function attach() {
         return;
       }
       attempt(() => {
-        const snapshot = invoke("snapshot");
+        let snapshot = invoke("snapshot");
+        if (activeLesson && snapshot.classId !== activeLesson.classId &&
+            snapshot.classes.some(item => item.id === activeLesson.classId)) {
+          snapshot = invoke("selectClass", activeLesson.classId);
+        }
         status.textContent = snapshot.students.length ? "Select a student to award points." : "This class has no students.";
       });
     };
     if (child.TeacherChrisRewards) return ready();
 
     const script = child.document.createElement("script");
-    script.src = new URL("./rewards-bridge.js?v=3", location.href);
+    script.src = new URL("./rewards-bridge.js?v=4", location.href);
     script.onload = ready;
     script.onerror = () => { status.textContent = "The Rewards adapter could not load."; };
     child.document.head.append(script);
@@ -221,6 +380,14 @@ soloForm.addEventListener("submit", event => {
   } catch (error) {
     find("#solo-error").textContent = error.message;
   }
+});
+
+goalSettings.onclick = () => attempt(() => {
+  invoke("goalSettings");
+  const full = find("#full-rewards");
+  full.open = true;
+  full.scrollIntoView({ block: "nearest" });
+  frame.focus();
 });
 
 avatarButton.addEventListener("click", () => attempt(() => {

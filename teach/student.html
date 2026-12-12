@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Classroom · Teacher Chris</title>
+  <link rel="stylesheet" href="./room.css?v=4">
+  <script type="module" src="./student.js?v=4"></script>
+</head>
+<body>
+  <header><h1>Classroom</h1></header>
+  <main class="student-layout">
+    <div id="classroom"></div>
+    <aside aria-label="Dance break">
+      <section class="goal">
+        <h2>Dance break</h2>
+        <progress id="student-progress" aria-label="Dance-break progress" max="1" value="0" hidden></progress>
+        <p id="student-goal" role="status">Waiting for the teacher’s Rewards meter…</p>
+      </section>
+    </aside>
+  </main>
+</body>
+</html>

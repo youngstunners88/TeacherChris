@@ -106,6 +106,30 @@
       openAvatarPicker(studentId);
       return snapshot();
     },
+    goalSettings() {
+      if (typeof openGoalSettings !== "function") throw new Error("Goal settings are unavailable.");
+      openGoalSettings();
+      return snapshot();
+    },
+    lessonHistory({ classId, studentId }) {
+      if (classId !== activeClassId()) throw new Error("The active Rewards class changed.");
+      return loadLessonLogs(classId).filter(log => log.teacherChris?.studentId === studentId)
+        .sort((a, b) => b.createdAt - a.createdAt);
+    },
+    saveCloseout({ classId, studentId, values, summary, repeat, previousId, createdAt, startedAt, previousSave }) {
+      if (classId !== activeClassId() || !studentsForActiveClass().some(student => student.id === studentId)) {
+        throw new Error("The active student changed.");
+      }
+      const date = new Date(createdAt);
+      const time = value => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(value);
+      const logs = loadLessonLogs(classId).filter(log =>
+        log.createdAt !== previousSave || log.teacherChris?.studentId !== studentId);
+      logs.unshift({
+        date: isoDateOf(date), startTime: time(startedAt), endTime: time(Date.now()), summary, createdAt,
+        teacherChris: { ...values, studentId, repeat, previousId },
+      });
+      saveLessonLogs(classId, logs);
+    },
     award(args) {
       if (![1, 2, 3, 5].includes(args.amount)) throw new Error("Choose 1, 2, 3, or 5 points.");
       return withStudent(args, () => rewardPoints(args.amount));
