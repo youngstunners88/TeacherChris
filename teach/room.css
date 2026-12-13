@@ -373,3 +373,18 @@ dialog::backdrop { background: rgb(3 4 12 / .72); backdrop-filter: blur(4px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Lesson content sits on a white page: keep it dark, plain and readable
+   for both participants, outside the neon HUD styling. */
+.prepared-board :is(h3, h4) { font-family: system-ui, "Segoe UI", Roboto, sans-serif; letter-spacing: normal;
+  text-transform: none; text-shadow: none; color: #13213a; }
+.prepared-board > h3 { font-size: clamp(1.3rem, 3vw, 1.8rem); font-weight: 800; }
+.prepared-board h4 { font-size: 1.05rem; font-weight: 800; }
+.prepared-board :is(p, li, dd, dt) { color: #1d2b44; }
+.prepared-board button { color: #13213a; font-size: 1rem; }
+.prepared-board button:not(:disabled):hover { border-color: #315ca4; box-shadow: 0 0 0 3px rgb(49 92 164 / .25); }
+.prepared-board input { background: #fff; color: #13213a; border: 2px solid #9fb2d0; font-size: 1.1rem; }
+.prepared-board .arcade-answers p { color: #1d2b44; }
+.arcade-answers [aria-label="Sentence order"], .arcade-answers [aria-label="Available words"] { padding: .3rem; }
+dialog { overflow-wrap: anywhere; }
+dialog :is(select, input:not([type=checkbox]):not([type=radio]):not([type=range])) { max-width: 100%; }
