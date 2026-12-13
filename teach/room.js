@@ -1,4 +1,4 @@
-import { mountLessonServices } from "./lesson-services.js";
+import { mountLessonServices } from "./lesson-services.js?v=14";
 import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=14";
 import { mountLessonNotes } from "./lesson-notes.js?v=14";
 import { mountLessonIdeas } from "./lesson-ideas.js?v=9";

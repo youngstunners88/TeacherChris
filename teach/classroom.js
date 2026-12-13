@@ -1,6 +1,6 @@
-import { mountRecording } from "./recording.js";
+import { mountRecording } from "./recording.js?v=14";
 import { mountGreenroom } from "./greenroom.js";
-import { mountArcade } from "./arcade.js";
+import { mountArcade } from "./arcade.js?v=14";
 import { mountBoard } from "./board.js?v=12";
 import { adjustableCamera } from "./classroom-tiles.js?v=11";
 
