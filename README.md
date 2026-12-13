@@ -91,6 +91,26 @@ check its replacement box before applying. The library entry remains available
 for future lessons. Student observations and any applied fields you choose to
 save go through the existing Rewards Lesson Log and its configured sync.
 
+## Prepare the whiteboard and lesson materials
+
+The teacher's whiteboard is available before **Start lesson**. Prepare cards,
+notes, and worksheets there. After starting the lesson, choose **Copy prepared
+board** to share the prepared items. The preparation board remains in your
+browser for future lessons.
+
+Open **Lesson materials** and upload PDFs or worksheet images (PNG, JPEG, WebP,
+or GIF) up to 25 MB per file. Select a file and, for a PDF, enter its page
+number. **Show page on whiteboard** displays that page beneath the board
+annotations. Showing another page replaces the displayed worksheet and keeps
+the annotations. Use **Select** and **Delete selected** to remove the displayed
+page. Export Word worksheets as PDFs before uploading.
+
+Original files stay in the teacher's browser. During a shared lesson, only
+the rendered worksheet page travels through the existing board connection.
+Like other shared board content, displayed pages can be included in a board
+export or locally retained for room recovery. PDF rendering uses the bundled
+[PDF.js](https://mozilla.github.io/pdf.js/examples/) release 6.5.438.
+
 ## Verify
 
 Run `REWARDS_SRC=/absolute/path/to/Rewards/src npm test --prefix mcp` with Chromium installed. Set `CHROME_BIN` to select a different browser executable. The test uses an isolated browser profile, disables Rewards cloud sync, and uses a stand-in for the call frame. Run `DEPLOYED=1 npm test --prefix mcp` to exercise the published TeacherChris and Rewards files with the same isolation.

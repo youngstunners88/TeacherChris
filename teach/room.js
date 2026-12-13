@@ -1,6 +1,7 @@
-import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=7";
+import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=10";
 import { mountLessonNotes } from "./lesson-notes.js?v=9";
 import { mountLessonIdeas } from "./lesson-ideas.js?v=9";
+import { mountLessonMaterials } from "./lesson-materials.js?v=10";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
@@ -24,6 +25,7 @@ let lastRoster = "";
 
 const classroomHost = find("#classroom");
 const classroom = mountClassroom(classroomHost, "teacher");
+mountLessonMaterials(find("#lesson-materials-content"), classroom.worksheetTarget);
 const notes = mountLessonNotes(find("#lesson-notes-content"), (method, args) => {
   if (!bridge) throw new Error("Rewards is unavailable.");
   if (method === "saveCloseout") checkLessonScope(method, args);
@@ -85,7 +87,6 @@ function updateClassroom() {
   startLesson.disabled = starting || !selected;
   copyClassroom.hidden = !activeLesson;
   endLesson.hidden = !activeLesson;
-  classroomHost.hidden = !activeLesson;
   classPicker.disabled = !current || Boolean(activeLesson);
   newSolo.disabled = !current || Boolean(activeLesson);
   goalSettings.disabled = !current;
@@ -185,11 +186,13 @@ endLesson.onclick = () => {
   activeLesson = null;
   storeSession("tc-teacher-session", null);
   classroom.disconnect().catch(() => {});
+  classroom.prepare();
   updateClassroom();
   lessonStatus.textContent = "You left the classroom.";
 };
 
 if (activeLesson) joinClassroom();
+else classroom.prepare();
 
 
 function updateActions() {

@@ -1,4 +1,4 @@
-import { mountBoard } from "./board.js?v=7";
+import { mountBoard } from "./board.js?v=10";
 
 export const productionService = "https://teacherchris-classroom.vercel.app";
 const loopback = hostname => hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
@@ -88,7 +88,7 @@ export async function classroomRequest(endpoint, path, capability) {
 
 export function mountClassroom(host, role) {
   host.innerHTML = `
-    <section class="call classroom-call" aria-label="Classroom call">
+    <section class="call classroom-call" aria-label="Classroom call" data-call>
       <div class="call-bar">
         <strong>Classroom call</strong>
         <div class="actions">
@@ -105,7 +105,11 @@ export function mountClassroom(host, role) {
       <div class="call-people" data-people></div>
     </section>
     <section class="classroom-board" aria-label="Whiteboard">
-      <h2>Shared whiteboard</h2>
+      <h2 data-board-title>Shared whiteboard</h2>
+      ${role === "teacher" ? `
+        <p data-preparation-note hidden>Prepare cards, notes, and worksheets here. Use Copy prepared board during class to share your work.</p>
+        <button type="button" data-copy-prepared hidden>Copy prepared board</button>
+        <p data-preparation-status role="status"></p>` : ""}
       <div data-board></div>
     </section>`;
   const find = selector => host.querySelector(selector);
@@ -148,6 +152,11 @@ export function mountClassroom(host, role) {
   }
 
   const board = mountBoard(find("[data-board]"), edits => send("tc.board", edits));
+  const boardSection = find(".classroom-board");
+  const copyPrepared = find("[data-copy-prepared]");
+  if (copyPrepared) copyPrepared.onclick = () => {
+    find("[data-preparation-status]").textContent = board.copyPreparation();
+  };
 
   function sync(topic = "tc.board") {
     send(topic, board.snapshot());
@@ -275,6 +284,22 @@ export function mountClassroom(host, role) {
   const api = {
     message,
     onGoal: () => {},
+    prepare() {
+      find("[data-call]").hidden = true;
+      boardSection.hidden = false;
+      find("[data-board-title]").textContent = "Prepare whiteboard";
+      find("[data-preparation-note]").hidden = false;
+      find("[data-preparation-status]").textContent = "";
+      copyPrepared.hidden = true;
+      board.prepare();
+    },
+    worksheetTarget() {
+      if (boardSection.hidden) return null;
+      const boardRoom = roomId;
+      const attempt = generation;
+      return canvas => boardRoom === roomId && attempt === generation && !boardSection.hidden &&
+        board.placeWorksheet(canvas);
+    },
     publishGoal(value) {
       goal = value && { earned: value.earned, target: value.target, round: value.round, done: value.done };
       send("tc.goal", goal ?? null);
@@ -283,7 +308,14 @@ export function mountClassroom(host, role) {
       invitation = credentials;
       const attempt = ++generation;
       join.hidden = true;
-      find(".classroom-board").hidden = !roomId;
+      find("[data-call]").hidden = false;
+      boardSection.hidden = !roomId;
+      find("[data-board-title]").textContent = "Shared whiteboard";
+      if (copyPrepared) {
+        copyPrepared.hidden = !roomId;
+        find("[data-preparation-note]").hidden = true;
+        find("[data-preparation-status]").textContent = "";
+      }
       message("Joining classroom…");
       try {
         const details = await classroomRequest(credentials.endpoint, "/session", credentials.capability);
@@ -359,7 +391,8 @@ export function mountClassroom(host, role) {
         audio.hidden = current.canPlaybackAudio;
         controls();
         message("Call connected.");
-        find(".classroom-board").hidden = false;
+        boardSection.hidden = false;
+        if (copyPrepared) copyPrepared.hidden = false;
         syncPeer();
         return true;
       } catch (error) {
@@ -378,7 +411,7 @@ export function mountClassroom(host, role) {
         roomId = undefined;
         invitation = undefined;
         join.hidden = true;
-        find(".classroom-board").hidden = true;
+        boardSection.hidden = true;
         board.close();
         goal = null;
       }
@@ -394,7 +427,7 @@ export function mountClassroom(host, role) {
       await current?.disconnect();
     },
   };
-  find(".classroom-board").hidden = true;
+  boardSection.hidden = true;
   controls();
   return api;
 }

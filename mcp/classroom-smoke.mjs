@@ -23,7 +23,7 @@ const sdkURL = "https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-
 const syntheticRoster = source => source.replace(/(name:\s*")[^"]+(")/g, '$1Synthetic Learner$2');
 const disableSync = source => source + "\nwindow.REWARDS_CONFIG.sync.enabled = false;\n";
 const teacherRoot = fileURLToPath(new URL("..", import.meta.url));
-const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css",
+const types = { ".html": "text/html", ".js": "application/javascript", ".mjs": "application/javascript", ".css": "text/css",
   ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml" };
 let rewardsRequests = 0;
 const server = createServer(async (request, response) => {
@@ -217,8 +217,31 @@ try {
   assert.equal(customRequests, 0);
   assert.ok(!student.url().includes("#"));
   await teacher.goto(origin + "/TeacherChris/teach/");
-  await teacher.getByText(/Start lesson to open the shared whiteboard/).waitFor();
+  await teacher.getByRole("heading", { name: "Prepare whiteboard" }).waitFor();
   assert.equal(await teacher.getByRole("button", { name: "Start a call", exact: true }).isVisible(), false);
+  await put(teacher, "Private prepared card", "Add to tray");
+  const materials = teacher.locator("#lesson-materials");
+  const worksheet = page => page.locator('[data-items] image[aria-label="Worksheet page"]');
+  const materialName = "synthetic-private-worksheet.pdf";
+  const printFixture = await teacher.context().newPage();
+  await printFixture.setContent(`<h1>Synthetic worksheet page one</h1>
+    <h1 style="break-before:page">Synthetic worksheet page two</h1>`);
+  const worksheetFile = await printFixture.pdf();
+  await printFixture.close();
+  await materials.locator("summary").click();
+  await materials.getByLabel("Upload PDF or worksheet image").setInputFiles({
+    name: materialName, mimeType: "application/pdf", buffer: worksheetFile,
+  });
+  await materials.getByText("of 2", { exact: true }).waitFor();
+  await materials.getByRole("button", { name: "Show page on whiteboard" }).click();
+  await worksheet(teacher).waitFor();
+  const firstWorksheet = await worksheet(teacher).getAttribute("href");
+  await teacher.reload();
+  await displayed(teacher, "Private prepared card");
+  assert.equal(await worksheet(teacher).getAttribute("href"), firstWorksheet);
+  await materials.locator("summary").click();
+  await materials.getByText("of 2", { exact: true }).waitFor();
+  assert.equal(await materials.locator("option:checked").textContent(), materialName);
   await teacher.getByRole("button", { name: "New 1-on-1 class" }).click();
   await teacher.getByLabel("Student name").fill("Synthetic Sky");
   await teacher.getByRole("button", { name: "Create class" }).click();
@@ -262,10 +285,27 @@ try {
   await displayed(student, "Call connected.");
   await displayed(student, "Late join sample");
   assert.equal(rewardsRequests, beforeStudent);
-  assert.equal(await student.locator("#rewards, #lesson-notes, #lesson-ideas, #class-picker, #actions, #goal-settings").count(), 0);
+  assert.equal(await student.locator("#rewards, #lesson-notes, #lesson-ideas, #lesson-materials, #class-picker, #actions, #goal-settings").count(), 0);
   assert.deepEqual(await ideasStorage(student), []);
   assert.equal(await student.evaluate(() => typeof window.TeacherChrisRoom), "undefined");
   assert.ok(!student.url().includes("#"));
+  assert.equal(await worksheet(student).count(), 0);
+  assert.equal(await student.getByText("Private prepared card", { exact: true }).count(), 0);
+  assert.ok(!decodeURIComponent(invite).includes(materialName));
+  assert.equal(await student.evaluate(async () => (await indexedDB.databases())
+    .some(database => database.name === "teacherchris.lessonMaterials")), false);
+  await teacher.getByRole("button", { name: "Copy prepared board" }).click();
+  await displayed(student, "Private prepared card");
+  await worksheet(student).waitFor();
+  assert.equal(await worksheet(student).getAttribute("href"), firstWorksheet);
+  await materials.getByRole("spinbutton", { name: /Page/ }).fill("2");
+  await materials.getByRole("button", { name: "Show page on whiteboard" }).click();
+  await student.waitForFunction(first => {
+    const image = document.querySelector('[data-items] image[aria-label="Worksheet page"]');
+    return image && image.getAttribute("href") !== first;
+  }, firstWorksheet);
+  assert.equal(await worksheet(student).getAttribute("href"), await worksheet(teacher).getAttribute("href"));
+  console.log("Prepared board, persistent PDF library, explicit sharing, and PDF page switching passed.");
   const studentKey = new URLSearchParams(new URL(invite).hash.slice(1)).get("invite");
   assert.equal((await fetch(tokenService + "/classrooms", { method: "POST", headers: {
     Origin: origin, Authorization: "Bearer " + studentKey,
@@ -304,11 +344,27 @@ try {
     context.fillRect(0, 0, 32, 32);
     return canvas.toDataURL("image/png").split(",")[1];
   });
-  await teacher.locator("input[type=file]").setInputFiles({
+  const secondWorksheet = await worksheet(student).getAttribute("href");
+  await materials.getByLabel("Upload PDF or worksheet image").setInputFiles({
+    name: "synthetic-worksheet.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  try {
+    await materials.getByText("Materials saved in this browser.").waitFor();
+  } catch (error) {
+    throw new Error(await materials.getByRole("status").textContent(), { cause: error });
+  }
+  await materials.getByRole("button", { name: "Show page on whiteboard" }).click();
+  await student.waitForFunction(previous => {
+    const image = document.querySelector('[data-items] image[aria-label="Worksheet page"]');
+    return image && image.getAttribute("href") !== previous;
+  }, secondWorksheet);
+  assert.equal(await worksheet(student).getAttribute("href"), await worksheet(teacher).getAttribute("href"));
+  console.log("An uploaded worksheet image can replace the PDF page on the shared board.");
+  await teacher.locator("#classroom input[type=file]").setInputFiles({
     name: "sample.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
   });
   await displayed(teacher, "Image added.");
-  await student.locator("[data-items] image").waitFor();
+  await student.locator("[data-items] image:not([aria-label])").waitFor();
   const download = student.waitForEvent("download");
   await student.getByRole("button", { name: "Save board" }).click();
   assert.equal((await download).suggestedFilename(), "classroom-board.svg");
@@ -453,6 +509,7 @@ try {
     assert.ok(!ideaTraffic.some(message => message.body.includes(value)));
     assert.equal(await second.getByText(value, { exact: false }).count(), 0);
   }
+  assert.ok(!ideaTraffic.some(message => message.body.includes(materialName)));
   console.log("Lesson idea capture, search, edit, refresh, replacement choices, reuse, and student isolation passed.");
 
   await teacher.getByLabel("Try next").fill("Unsaved synthetic revision");
@@ -462,7 +519,7 @@ try {
       window.finishPendingTestImage = () => bitmap(file).then(resolve);
     });
   });
-  await teacher.locator("input[type=file]").setInputFiles({
+  await teacher.locator("#classroom input[type=file]").setInputFiles({
     name: "sample.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
   });
   await teacher.waitForFunction(() => typeof window.finishPendingTestImage === "function");

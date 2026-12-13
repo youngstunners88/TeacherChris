@@ -1,4 +1,4 @@
-import { isInvite, knownService, mountClassroom, serviceURL } from "./classroom.js?v=7";
+import { isInvite, knownService, mountClassroom, serviceURL } from "./classroom.js?v=10";
 
 const classroom = mountClassroom(document.querySelector("#classroom"), "student");
 const confirmation = document.querySelector("#invite-confirmation");

@@ -68,7 +68,9 @@ iframe { display: block; width: 100%; border: 0; }
   border: 1px dashed var(--line); border-radius: .5rem; min-height: 2.7rem; }
 .board-tray [data-tray] { display: flex; flex-wrap: wrap; gap: .4rem; }
 .board-tray button { touch-action: none; background: #ffedab; color: #223449; overflow-wrap: anywhere; text-align: left; }
-#classroom p:empty, #lesson-notes-content p:empty, #lesson-ideas-content p:empty, #setup-error:empty { display: none; }
+#classroom p:empty, #lesson-notes-content p:empty, #lesson-ideas-content p:empty,
+#lesson-materials-content p:empty, #setup-error:empty { display: none; }
+[data-preparation-note], [data-copy-prepared], [data-preparation-status] { margin: 0 0 .65rem; }
 [data-share-status] { padding: 0 1rem .65rem; }
 .call-people, .presentation { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0 .65rem .65rem; }
 .call-people:empty { display: none; }
@@ -77,10 +79,12 @@ iframe { display: block; width: 100%; border: 0; }
 .call-people video, .presentation video { display: block; width: 100%; background: #0b1018; border-radius: .4rem; }
 .presentation > div { flex: 1 1 16rem; min-width: 0; }
 .presentation video { max-height: 52vh; }
-#lesson-notes-content, #lesson-ideas-content { padding: 0 1rem 1rem; }
+#lesson-notes-content, #lesson-ideas-content, #lesson-materials-content { padding: 0 1rem 1rem; }
 #lesson-notes-content fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
-#lesson-notes-content label, #lesson-ideas-content label, #classroom-setup label { display: grid; gap: .25rem; margin-top: .5rem; }
+#lesson-notes-content label, #lesson-ideas-content label, #lesson-materials-content label,
+#classroom-setup label { display: grid; gap: .25rem; margin-top: .5rem; }
 #lesson-ideas-content :is(input, select, textarea) { min-width: 0; }
+#lesson-materials-content :is(input, select) { min-width: 0; width: 100%; }
 #lesson-notes-content textarea, #lesson-ideas-content textarea { resize: vertical; padding: .4rem; font: inherit; color: inherit;
   border: 1px solid var(--line); border-radius: .4rem; background: #253349; }
 .idea-preview { width: 32rem; overflow-wrap: anywhere; }

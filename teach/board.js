@@ -6,6 +6,10 @@ const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const itemLimit = 200;
 const imageLimit = 95000;
 const imageDimension = 420;
+export const worksheetDimension = 1600;
+const worksheetLimit = 300000;
+const worksheetId = "00000000-0000-4000-8000-000000000001";
+const preparationRoom = "preparation";
 const undoLimit = 100;
 const jpegPrefix = "data:image/jpeg;base64,";
 const boardLimit = 1800000;
@@ -18,8 +22,8 @@ const label = (value, max) => typeof value === "string" && value.length > 0 && v
 const clamp = (value, max) => Math.max(0, Math.min(Math.round(value), max));
 const newer = (a, b) => !b || a.clock > b.clock || (a.clock === b.clock && a.actor > b.actor);
 
-function smallJpeg(source) {
-  if (!label(source, imageLimit) || !source.startsWith(jpegPrefix)) return false;
+function boundedJpeg(source, limit, dimension) {
+  if (!label(source, limit) || !source.startsWith(jpegPrefix)) return false;
   try {
     const bytes = atob(source.slice(jpegPrefix.length));
     const byte = position => bytes.charCodeAt(position);
@@ -32,7 +36,7 @@ function smallJpeg(source) {
       if (marker === 0xc0 || marker === 0xc2) {
         const height = byte(offset + 5) * 256 + byte(offset + 6);
         const width = byte(offset + 7) * 256 + byte(offset + 8);
-        return size >= 8 && height > 0 && width > 0 && height <= imageDimension && width <= imageDimension;
+        return size >= 8 && height > 0 && width > 0 && height <= dimension && width <= dimension;
       }
       if (marker === 0xda || marker === 0xd9) return false;
       offset += 2 + size;
@@ -58,8 +62,12 @@ function cleanOperation(op) {
     result.item = { ...base, text: item.text, tray: item.tray };
   } else if (kind === "text" && label(item.text, 180)) {
     result.item = { ...base, text: item.text };
-  } else if (kind === "image" && number(item.h, 200) && item.h >= 10 && smallJpeg(item.source)) {
+  } else if (kind === "image" && number(item.h, 200) && item.h >= 10 &&
+      boundedJpeg(item.source, imageLimit, imageDimension)) {
     result.item = { ...base, source: item.source, h: item.h };
+  } else if (kind === "worksheet" && op.id === worksheetId &&
+      boundedJpeg(item.source, worksheetLimit, worksheetDimension)) {
+    result.item = { kind, x: 0, y: 0, source: item.source };
   }
   return result.item ? result : null;
 }
@@ -78,6 +86,9 @@ function drawItem(item) {
     if (points.length === 1) points.push(points[0]);
     node.append(svgNode("polyline", { points: points.join(" "), fill: "none", stroke: item.color,
       "stroke-width": 4, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  } else if (kind === "worksheet") {
+    node.append(svgNode("image", { x: 16, y: 16, width: width - 32, height: height - 32,
+      href: item.source, "aria-label": "Worksheet page" }));
   } else if (kind === "image") {
     node.append(svgNode("image", { x, y, width: 200, height: item.h, href: item.source }));
   } else {
@@ -144,6 +155,7 @@ export function mountBoard(host, send) {
   const edits = new Map();
   const history = [];
   let key, role, tool = "select", clock = 0, selected, gesture, revision = 0;
+  const preparationKey = `${cachePrefix}teacher:${preparationRoom}`;
 
   function updateControls() {
     const item = edits.get(selected)?.item;
@@ -159,7 +171,8 @@ export function mountBoard(host, send) {
   function render() {
     layer.replaceChildren();
     tray.replaceChildren();
-    const ordered = [...edits.values()].sort((a, b) => a.id.localeCompare(b.id));
+    const ordered = [...edits.values()].sort((a, b) =>
+      Number(b.id === worksheetId) - Number(a.id === worksheetId) || a.id.localeCompare(b.id));
     for (const { id, item } of ordered) {
       if (!item) continue;
       const node = item.tray ? document.createElement("button") : drawItem(item);
@@ -256,7 +269,7 @@ export function mountBoard(host, send) {
       selected = event.target.closest("[data-id]")?.dataset.id;
       const op = edits.get(selected);
       render();
-      if (!op?.item) return;
+      if (!op?.item || selected === worksheetId) return;
       gesture = { op, start };
     }
     host.setPointerCapture(event.pointerId);
@@ -420,6 +433,31 @@ export function mountBoard(host, send) {
   }
 
   return {
+    prepare() { this.open(preparationRoom, "teacher"); },
+    copyPreparation() {
+      let source;
+      try { source = JSON.parse(localStorage.getItem(preparationKey))?.edits; }
+      catch { return "The prepared board could not be read."; }
+      const additions = Array.isArray(source) ? source
+        .map(cleanOperation).filter(op => op?.item && !edits.has(op.id)) : [];
+      if (!additions.length) return "There are no new prepared items to copy.";
+      const combined = [...edits.values(), ...additions];
+      if (combined.length > itemLimit || JSON.stringify(combined).length > boardLimit) {
+        return "There is not enough space on this board to copy the prepared items.";
+      }
+      merge(additions);
+      send(additions);
+      return "Prepared items copied to the shared whiteboard.";
+    },
+    placeWorksheet(canvas) {
+      for (const quality of [.9, .8, .67, .48, .3]) {
+        const source = canvas.toDataURL("image/jpeg", quality);
+        if (source.length <= worksheetLimit) {
+          return Boolean(change(worksheetId, { kind: "worksheet", x: 0, y: 0, source }));
+        }
+      }
+      return false;
+    },
     open(room, participantRole) {
       reset();
       role = participantRole;
@@ -430,7 +468,8 @@ export function mountBoard(host, send) {
           let saved;
           try { saved = JSON.parse(localStorage.getItem(savedKey)); }
           catch { /* Skip malformed entries without interrupting board recovery. */ }
-          if (!Number.isFinite(saved?.updated) || Date.now() - saved.updated > cacheLifetime) {
+          if (!Number.isFinite(saved?.updated) ||
+            (savedKey !== preparationKey && Date.now() - saved.updated > cacheLifetime)) {
             localStorage.removeItem(savedKey);
           } else if (savedKey === key) merge(saved.edits, false);
         }

@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Teaching room · Teacher Chris</title>
-  <link rel="stylesheet" href="./room.css?v=6">
-  <script type="module" src="./teacher-entry.js?v=9"></script>
+  <link rel="stylesheet" href="./room.css?v=10">
+  <script type="module" src="./teacher-entry.js?v=10"></script>
 </head>
 <body>
   <header>
@@ -51,9 +51,9 @@
         <span id="lesson-status" role="status"></span>
         <p id="lesson-meter" hidden></p>
       </div>
-      <p id="lesson-launch-help">Select a Rewards student, then choose Start lesson to open the shared whiteboard, teaching tools, and card tray.</p>
+      <p id="lesson-launch-help">Prepare the whiteboard below. Select a Rewards student and choose Start lesson when you’re ready to share.</p>
     </section>
-    <div id="classroom" hidden></div>
+    <div id="classroom"></div>
     <details id="legacy-call">
       <summary>Video-only fallback (LiveKit Meet)</summary>
       <section class="call" aria-label="LiveKit call">
@@ -89,6 +89,10 @@
         <button id="choose-avatar" type="button" disabled>Choose avatar</button>
         <p id="status" role="status">Loading Rewards…</p>
       </section>
+      <details id="lesson-materials">
+        <summary>Lesson materials</summary>
+        <div id="lesson-materials-content"></div>
+      </details>
       <details id="lesson-notes">
         <summary>Lesson goal &amp; closeout</summary>
         <div id="lesson-notes-content"></div>
