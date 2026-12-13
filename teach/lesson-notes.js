@@ -1,3 +1,11 @@
+export const warmupLimit = 160;
+export const exerciseLimit = 350;
+
+export function safeExerciseLink(value) {
+  try { return /^https?:$/.test(new URL(value).protocol) ? value : ""; }
+  catch { return ""; }
+}
+
 export function mountLessonNotes(host, rewards) {
   host.innerHTML = `
     <section class="previous-lesson" hidden>
@@ -15,8 +23,8 @@ export function mountLessonNotes(host, rewards) {
         <label>Did independently <input name="independent" maxlength="220" required></label>
         <label>Still needed a prompt <input name="prompted" maxlength="220" required></label>
         <label>Try next <input name="next" maxlength="220" required></label>
-        <label>Exercise link <input name="exercise" type="url" maxlength="350"></label>
-        <label>Warm-up prompt <input name="warmup" maxlength="160"></label>
+        <label>Exercise link <input name="exercise" type="url" maxlength="${exerciseLimit}"></label>
+        <label>Warm-up prompt <input name="warmup" maxlength="${warmupLimit}"></label>
         <div class="actions">
           <button type="submit">Save closeout</button>
           <button type="button" data-recap>Draft parent recap</button>
@@ -30,6 +38,7 @@ export function mountLessonNotes(host, rewards) {
     <p data-status role="status">Select a student to open their lesson notes.</p>`;
 
   const form = host.querySelector("form");
+  const fieldset = form.querySelector("fieldset");
   const previous = host.querySelector(".previous-lesson");
   const review = host.querySelector("[data-review]");
   const status = host.querySelector("[data-status]");
@@ -37,10 +46,6 @@ export function mountLessonNotes(host, rewards) {
   let context, draft, last;
   const fields = ["goal", "independent", "prompted", "next", "exercise", "warmup"];
   const read = () => Object.fromEntries(fields.map(name => [name, form.elements[name].value.trim()]));
-  const safeLink = value => {
-    try { return /^https?:$/.test(new URL(value).protocol) ? value : ""; }
-    catch { return ""; }
-  };
 
   function emptyDraft() {
     return { startedAt: Date.now(), fields: {} };
@@ -73,7 +78,7 @@ export function mountLessonNotes(host, rewards) {
       review.querySelector("textarea").value = "";
       repeat.value = "";
     }
-    form.querySelector("fieldset").disabled = !context;
+    fieldset.disabled = !context;
     previous.hidden = true;
     if (!context) {
       status.textContent = "Select a student to open their lesson notes.";
@@ -94,14 +99,14 @@ export function mountLessonNotes(host, rewards) {
           `Try next: ${next}`, warmup && `Warm-up: ${warmup}`,
         ].filter(Boolean).join("\n");
         const link = previous.querySelector("[data-exercise]");
-        link.hidden = !safeLink(exercise);
+        link.hidden = !safeExerciseLink(exercise);
         if (!link.hidden) link.href = exercise;
       }
       draft.previousId = last?.createdAt;
       status.textContent = "";
     } catch {
       status.textContent = "Rewards Lesson Log is unavailable.";
-      form.querySelector("fieldset").disabled = true;
+      fieldset.disabled = true;
     }
   }
 
@@ -125,7 +130,7 @@ export function mountLessonNotes(host, rewards) {
       status.textContent = "Fill in the goal and the three closeout observations.";
       return;
     }
-    if (values.exercise && !safeLink(values.exercise)) {
+    if (values.exercise && !safeExerciseLink(values.exercise)) {
       status.textContent = "Use an http or https exercise link.";
       return;
     }
@@ -163,6 +168,25 @@ export function mountLessonNotes(host, rewards) {
 
   return {
     show,
+    previewIdeaDraft() {
+      if (fieldset.disabled || !draft) return null;
+      const target = draft;
+      const values = { warmup: form.elements.warmup.value, exercise: form.elements.exercise.value };
+      return {
+        values,
+        apply(changes) {
+          if (fieldset.disabled || draft !== target ||
+            Object.keys(values).some(name => form.elements[name].value !== values[name])) return false;
+          for (const name of Object.keys(values)) {
+            if (name in changes) form.elements[name].value = changes[name];
+          }
+          editDraft();
+          review.hidden = true;
+          host.closest("details").open = true;
+          return true;
+        },
+      };
+    },
     finish() {
       if (!context) return;
       if (draft?.savedAt && !draft.dirty) {

@@ -119,7 +119,12 @@ async function profile(executablePath = CHROME_BIN) {
 }
 
 async function displayed(page, text) {
-  await page.getByText(text, { exact: true }).first().waitFor();
+  try {
+    await page.getByText(text, { exact: true }).first().waitFor();
+  } catch (error) {
+    const status = await page.locator("#lesson-status, [data-call-status]").allTextContents();
+    throw new Error(`Expected "${text}". Classroom status: ${status.filter(Boolean).join(" / ")}`, { cause: error });
+  }
 }
 
 async function put(page, text, button = "Add text") {
@@ -156,6 +161,35 @@ try {
   });
   assert.equal(foreign.status, 403);
   const { page: teacher } = await profile();
+  const ideaTitle = "Synthetic picture prompts";
+  const ideaPrompt = "Name three synthetic actions";
+  const ideaLink = "https://example.com/synthetic-idea";
+  const ideasStorage = page => page.evaluate(() => Object.keys(localStorage)
+    .filter(key => key.startsWith("teacherchris.lessonIdeas.v1:"))
+    .map(key => localStorage.getItem(key)));
+  const ideasPanel = teacher.locator("#lesson-ideas");
+  const draftLink = teacher.getByLabel("Exercise link", { exact: true });
+  const draftPrompt = teacher.getByLabel("Warm-up prompt", { exact: true });
+  const ideaPreview = teacher.getByRole("dialog", { name: "Apply idea to lesson draft" });
+  const ideaTraffic = [];
+  await teacher.exposeFunction("recordClassroomText", (topic, body) => ideaTraffic.push({ topic, body }));
+  await teacher.addInitScript(() => {
+    document.addEventListener("load", event => {
+      if (!event.target.src?.includes("/livekit-client@")) return;
+      window.LivekitClient.Room = new Proxy(window.LivekitClient.Room, {
+        construct(target, args, newTarget) {
+          const room = Reflect.construct(target, args, newTarget);
+          const participant = room.localParticipant;
+          const send = participant.sendText;
+          participant.sendText = function (body, options) {
+            void window.recordClassroomText(options.topic, body);
+            return send.call(this, body, options);
+          };
+          return room;
+        },
+      });
+    }, true);
+  });
   const portfolio = await teacher.context().newPage();
   await portfolio.setViewportSize({ width: 390, height: 800 });
   await portfolio.goto(origin + "/TeacherChris/");
@@ -198,17 +232,34 @@ try {
   await teacher.getByRole("button", { name: "Save setup" }).click();
   await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
   await displayed(teacher, "Call connected.");
+  await ideasPanel.locator("summary").click();
+  await ideasPanel.getByLabel("Idea title").fill(ideaTitle);
+  await ideasPanel.getByLabel("Teaching prompt").fill("Name three actions");
+  await ideasPanel.getByRole("button", { name: "Save idea", exact: true }).click();
+  await ideasPanel.getByLabel("Find ideas").fill("missing idea");
+  assert.equal(await ideasPanel.getByRole("button", { name: "Edit idea" }).isDisabled(), true);
+  await ideasPanel.getByLabel("Find ideas").fill("THREE ACTIONS");
+  await ideasPanel.getByRole("button", { name: "Edit idea" }).click();
+  await ideasPanel.getByLabel("Teaching prompt").fill(ideaPrompt);
+  await ideasPanel.getByLabel("Optional exercise link").fill(ideaLink);
+  await ideasPanel.getByRole("button", { name: "Save changes", exact: true }).click();
+  const originalIdeas = await ideasStorage(teacher);
+  assert.equal(originalIdeas.length, 1);
+  assert.equal(JSON.parse(originalIdeas[0]).prompt, ideaPrompt);
   await put(teacher, "Late join sample");
   await teacher.getByRole("button", { name: "Copy student invite" }).click();
   await displayed(teacher, "Student invite copied.");
   const invite = await teacher.evaluate(() => navigator.clipboard.readText());
   assert.match(invite, /student\.html#service=/);
+  assert.deepEqual([...new URLSearchParams(new URL(invite).hash.slice(1)).keys()], ["service", "invite"]);
+  for (const value of [ideaTitle, ideaPrompt, ideaLink]) assert.ok(!decodeURIComponent(invite).includes(value));
   const beforeStudent = rewardsRequests;
   await student.goto(invite);
   await displayed(student, "Call connected.");
   await displayed(student, "Late join sample");
   assert.equal(rewardsRequests, beforeStudent);
-  assert.equal(await student.locator("#rewards, #lesson-notes, #class-picker, #actions, #goal-settings").count(), 0);
+  assert.equal(await student.locator("#rewards, #lesson-notes, #lesson-ideas, #class-picker, #actions, #goal-settings").count(), 0);
+  assert.deepEqual(await ideasStorage(student), []);
   assert.equal(await student.evaluate(() => typeof window.TeacherChrisRoom), "undefined");
   assert.ok(!student.url().includes("#"));
   const studentKey = new URLSearchParams(new URL(invite).hash.slice(1)).get("invite");
@@ -292,6 +343,10 @@ try {
   await teacher.reload();
   await displayed(teacher, "Call connected.");
   await displayed(teacher, "Movable image card");
+  assert.deepEqual(await ideasStorage(teacher), originalIdeas);
+  await ideasPanel.locator("summary").click();
+  await ideasPanel.getByLabel("Find ideas").fill(ideaTitle);
+  assert.equal(await ideasPanel.locator("select option:checked").textContent(), ideaTitle);
 
   const { page: second } = await profile();
   await second.goto(invite);
@@ -335,8 +390,17 @@ try {
   await teacher.getByLabel("Did independently").fill("Described one picture");
   await teacher.getByLabel("Still needed a prompt").fill("Needed an example for the second picture");
   await teacher.getByLabel("Try next").fill("Describe a new picture");
-  await teacher.getByLabel("Exercise link").fill("https://example.com/synthetic-exercise");
-  await teacher.getByLabel("Warm-up prompt").fill("Name three actions");
+  await draftLink.fill("https://example.com/synthetic-exercise");
+  await draftPrompt.fill("Name three actions");
+  await ideasPanel.getByRole("button", { name: "Preview in lesson draft" }).click();
+  await displayed(teacher, "Current: Name three actions");
+  await displayed(teacher, "From idea: " + ideaPrompt);
+  await displayed(teacher, "Current: https://example.com/synthetic-exercise");
+  await displayed(teacher, "From idea: " + ideaLink);
+  assert.equal(await ideaPreview.getByRole("checkbox", { checked: false }).count(), 2);
+  await ideaPreview.getByRole("button", { name: "Apply to draft" }).click();
+  assert.equal(await draftLink.inputValue(), "https://example.com/synthetic-exercise");
+  assert.equal(await draftPrompt.inputValue(), "Name three actions");
   await teacher.getByRole("button", { name: "Save closeout" }).click();
   await displayed(teacher, "Closeout saved to Rewards Lesson Log.");
   await teacher.getByRole("button", { name: "Draft parent recap" }).click();
@@ -354,14 +418,37 @@ try {
   await teacher.getByLabel("Did independently").fill("Described a new picture");
   await teacher.getByLabel("Still needed a prompt").fill("None");
   await teacher.getByLabel("Try next").fill("Add a sentence");
+  await draftPrompt.fill("Keep this until confirmed");
+  await ideasPanel.getByRole("button", { name: "Preview in lesson draft" }).click();
+  await ideaPreview.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(await draftPrompt.inputValue(), "Keep this until confirmed");
+  assert.equal(await draftLink.inputValue(), "");
+  await ideasPanel.getByRole("button", { name: "Preview in lesson draft" }).click();
+  await ideaPreview.getByRole("checkbox", { name: "Replace warm-up prompt" }).check();
+  await ideaPreview.getByRole("button", { name: "Apply to draft" }).click();
+  assert.equal(await draftPrompt.inputValue(), ideaPrompt);
+  assert.equal(await draftLink.inputValue(), ideaLink);
+  assert.equal(await teacher.getByLabel("Try next").inputValue(), "Add a sentence");
+  assert.deepEqual(await ideasStorage(teacher), originalIdeas);
   await teacher.getByRole("button", { name: "Save closeout" }).click();
   await displayed(teacher, "Closeout saved to Rewards Lesson Log.");
-  assert.equal(await teacher.evaluate(() => {
+  const latestCloseout = await teacher.evaluate(() => {
     const frame = document.querySelector("#rewards").contentWindow;
     const { classId, students } = frame.TeacherChrisRewards.snapshot();
-    return frame.TeacherChrisRewards.lessonHistory({ classId, studentId: students[0].id })[0].teacherChris.repeat;
-  }), "yes");
+    return frame.TeacherChrisRewards.lessonHistory({ classId, studentId: students[0].id })[0].teacherChris;
+  });
+  assert.equal(latestCloseout.repeat, "yes");
+  assert.equal(latestCloseout.warmup, ideaPrompt);
+  assert.equal(latestCloseout.exercise, ideaLink);
   console.log("Closeout, reviewed recap, next lesson, and independent retest passed.");
+  assert.deepEqual(await ideasStorage(second), []);
+  const boardTraffic = ideaTraffic.filter(message => message.topic === "tc.board");
+  assert.ok(boardTraffic.some(message => message.body.includes("Offline recovery")));
+  for (const value of [ideaTitle, ideaPrompt, ideaLink]) {
+    assert.ok(!ideaTraffic.some(message => message.body.includes(value)));
+    assert.equal(await second.getByText(value, { exact: false }).count(), 0);
+  }
+  console.log("Lesson idea capture, search, edit, refresh, replacement choices, reuse, and student isolation passed.");
 
   await teacher.getByLabel("Try next").fill("Unsaved synthetic revision");
   await teacher.evaluate(() => {

@@ -79,6 +79,18 @@ Use this profile for the lesson and keep exactly one teaching room open. Configu
 | `rewards_award_points` | `classId`, `studentId`, and `amount` of 1, 2, 3, or 5. |
 | `rewards_give_warning` | `classId` and `studentId`. |
 
+## Lesson ideas
+
+Open **Lesson ideas** beside **Lesson goal & closeout** to save, find, or edit a
+reusable teaching prompt and optional exercise link. Ideas and unsaved lesson
+drafts stay in the current browser profile for this site.
+
+Select a student and choose **Preview in lesson draft** to see the proposed
+changes to the warm-up prompt and exercise link. To replace an existing value,
+check its replacement box before applying. The library entry remains available
+for future lessons. Student observations and any applied fields you choose to
+save go through the existing Rewards Lesson Log and its configured sync.
+
 ## Verify
 
 Run `REWARDS_SRC=/absolute/path/to/Rewards/src npm test --prefix mcp` with Chromium installed. Set `CHROME_BIN` to select a different browser executable. The test uses an isolated browser profile, disables Rewards cloud sync, and uses a stand-in for the call frame. Run `DEPLOYED=1 npm test --prefix mcp` to exercise the published TeacherChris and Rewards files with the same isolation.

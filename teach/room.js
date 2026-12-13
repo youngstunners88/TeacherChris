@@ -1,5 +1,6 @@
 import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=7";
-import { mountLessonNotes } from "./lesson-notes.js?v=7";
+import { mountLessonNotes } from "./lesson-notes.js?v=8";
+import { mountLessonIdeas } from "./lesson-ideas.js?v=8";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
@@ -28,6 +29,7 @@ const notes = mountLessonNotes(find("#lesson-notes-content"), (method, args) => 
   if (method === "saveCloseout") checkLessonScope(method, args);
   return bridge[method](args);
 });
+mountLessonIdeas(find("#lesson-ideas-content"), notes.previewIdeaDraft);
 const setup = find("#classroom-setup");
 const setupForm = find("#classroom-setup-form");
 const startLesson = find("#start-lesson");
