@@ -568,6 +568,14 @@ try {
 
   if (recordingFixture) {
     await teacherCapture.close();
+    await nextWhiteboard.click();
+    await nextWhiteboard.click();
+    await displayed(teacher, "Whiteboard 3 of 3");
+    const showWorksheet = materials.getByRole("button", { name: "Show page on whiteboard" });
+    if (!await showWorksheet.isVisible()) await materials.locator("summary").click();
+    await materials.getByLabel("Saved materials").selectOption({ label: materialName });
+    await showWorksheet.click();
+    await worksheet(student).waitFor();
     const settings = teacher.locator("#lesson-services");
     await settings.locator("summary").click();
     await settings.getByLabel("Services access key").fill(accessKey);
@@ -582,6 +590,7 @@ try {
     await recording.getByText(/^Student consent received/).waitFor();
     await teacher.getByRole("button", { name: "Turn on mic" }).click();
     await student.getByRole("button", { name: "Turn on camera" }).click();
+    await teacher.locator('[aria-label="Student camera"] video').waitFor();
     await teacher.bringToFront();
     const browserWindow = await teacher.context().newCDPSession(teacher);
     const { windowId } = await browserWindow.send("Browser.getWindowForTarget");
@@ -591,14 +600,20 @@ try {
     await teacher.evaluate(() => {
       document.title = "Classroom capture fixture";
       document.body.style.zoom = "0.65";
+      document.body.style.paddingBottom = "800px";
+      document.body.style.marginLeft = "0";
     });
     teacher.once("dialog", dialog => dialog.accept());
     await recording.getByRole("button", { name: "Record this classroom tab" }).click();
     try { await recording.getByText("Recording this classroom tab and call audio.").waitFor(); }
     catch (error) { throw Error("Recording status: " + await recording.getByRole("status").textContent(), { cause: error }); }
     await displayed(student, "Recording is on. Decline to stop it.");
+    const cameraTile = label => teacher.locator(`[aria-label="${label} camera"]`);
+    await cameraTile("Student").evaluate(element => element.parentNode.prepend(element));
     await teacher.locator("[data-people]").evaluate(element => element.scrollIntoView({ block: "start" }));
-    await teacher.waitForTimeout(850);
+    await teacher.waitForTimeout(700);
+    await cameraTile("Teacher").evaluate(element => element.parentNode.prepend(element));
+    await teacher.waitForTimeout(650);
     await teacher.locator("[data-arcade]").getByLabel("Lesson stage").selectOption("1");
     await put(teacher, "Synthetic recording board");
     await displayed(student, "Synthetic recording board");
@@ -607,8 +622,10 @@ try {
     await teacher.waitForTimeout(850);
     await worksheet(teacher).evaluate(element => {
       const viewport = element.closest(".board-viewport");
-      viewport.scrollTo(0, 0);
-      window.scrollBy(0, viewport.getBoundingClientRect().top + 28);
+      const view = viewport.getBoundingClientRect();
+      const content = element.getBoundingClientRect();
+      viewport.scrollBy(content.left - view.left - 12, content.top - view.top - 8);
+      window.scrollBy(0, viewport.getBoundingClientRect().top - 12);
     });
     await teacher.waitForTimeout(1100);
     await studentRecording.getByRole("button", { name: "Decline recording" }).click();
@@ -621,7 +638,13 @@ try {
     await replay.locator("video").waitFor();
     await replay.waitForFunction(() => document.querySelector("video").videoWidth > 0);
     await replay.close();
-    await teacher.evaluate(() => { document.body.style.zoom = ""; });
+    await previousWhiteboard.click();
+    await previousWhiteboard.click();
+    await teacher.evaluate(() => {
+      document.body.style.zoom = "";
+      document.body.style.paddingBottom = "";
+      document.body.style.marginLeft = "";
+    });
     console.log("Recording consent, current-tab capture, withdrawal, protected upload, and student playback passed with an R2 fixture.");
   }
 
@@ -795,9 +818,10 @@ try {
   await teacher.getByRole("button", { name: "Save class whiteboards" }).click();
   await displayed(teacher, "Class whiteboards saved to your preparation area.");
   await teacher.getByRole("button", { name: "Leave classroom" }).click();
-  await displayed(teacher, "Whiteboard 3 of 4");
+  const preparedBoards = recordingFixture ? 5 : 4;
+  await displayed(teacher, `Whiteboard 3 of ${preparedBoards}`);
   await nextWhiteboard.click();
-  await displayed(teacher, "Whiteboard 4 of 4");
+  await displayed(teacher, `Whiteboard 4 of ${preparedBoards}`);
   await displayed(teacher, "Saved on the second board only");
   await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
   await displayed(teacher, "Call connected.");
