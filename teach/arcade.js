@@ -1,3 +1,5 @@
+import { openPreparedTemplate, projectPrepared, readPrepared, renderPrepared, teacherDetails } from "./prepared-lesson.js?v=16";
+
 const stages = ["Greenroom", "Warm-up", "Teach and model", "Student practice", "Challenge", "Closeout and replay"];
 const types = ["Multiple choice", "Unscramble", "Spelling"];
 const templateKey = "tc.arcade.template.v1";
@@ -149,12 +151,27 @@ function play(settings, correct) {
   });
 }
 
-export function mountArcade(host, { role, send, celebrate }) {
+export function mountArcade(host, { role, send, celebrate, showPrepared, onPreparedSelection, onPreparedWaiting }) {
   const teacher = role === "teacher";
   const defaultSound = { pack: "classic", volume: .4, mute: false, reactions: false };
   let sound = teacher ? load("tc.arcade.sound", defaultSound) : defaultSound;
   let template = load(templateKey, starter);
   let room, run, snapshot, pending, retryTimer, showing, feedback;
+  let preparedSelection, boardPage = 1;
+  const selectionKey = "tc.arcade.preparedSelected";
+  if (teacher) {
+    try { if (sessionStorage.getItem(selectionKey)) preparedSelection = readPrepared(); }
+    catch { /* The teacher can select the template again. */ }
+  }
+  function selectPrepared(value) {
+    preparedSelection = value;
+    try {
+      if (value) sessionStorage.setItem(selectionKey, "1");
+      else sessionStorage.removeItem(selectionKey);
+    } catch { /* The selection can still be used in this tab. */ }
+    onPreparedSelection(value);
+    drawTeacher();
+  }
   let award = () => undefined;
   const heading = control("h3", "Lesson arcade");
   const tools = document.createElement("div");
@@ -181,7 +198,7 @@ export function mountArcade(host, { role, send, celebrate }) {
     };
   }
   function sync() {
-    if (teacher && run) send(view());
+    if (teacher && run) send(run.prepared ? preparedView() : view());
     if (!teacher && pending) send(pending);
   }
 
@@ -200,18 +217,14 @@ export function mountArcade(host, { role, send, celebrate }) {
       if (state.activity) {
         activityHost.append(control("p", state.activity.prompt));
         activityHost.append(answerPanel(state.activity, (state.mode === "open" && !state.result?.correct) || teacher, value => {
-          unlock();
           if (teacher) {
+            unlock();
             const activity = run.plan.find(item => item.stage === run.stage);
             markFeedback({ correct: activity.keys.some(key => normalized(key, activity.loose) === normalized(value, activity.loose)) });
             return;
           }
-          if (pending || (snapshot.result?.correct && snapshot.result.id === snapshot.id)) return;
-          pending = { id: snapshot.id, attempt: crypto.randomUUID(), value };
-          status.textContent = "Checking…";
-          sync();
-          clearInterval(retryTimer);
-          retryTimer = setInterval(sync, 1500);
+          if (snapshot.result?.correct && snapshot.result.id === snapshot.id) return;
+          submitAnswer(snapshot.id, value);
         }));
         if (state.mode === "closed" && !teacher) activityHost.append(control("p", "Wait for your teacher to open answers."));
         if (state.revealed) activityHost.append(control("p", `Answer: ${state.revealed}`));
@@ -220,14 +233,156 @@ export function mountArcade(host, { role, send, celebrate }) {
     if (!teacher && state.result?.id === state.id) markFeedback(state.result);
   }
 
+  function preparedView() {
+    if (!run.begun) return { prepared: true, id: run.id };
+    const board = run.prepared.boards[boardPage - 1];
+    const index = run.positions[boardPage] ?? 0;
+    const current = projectPrepared(board, index);
+    const entry = run.responses[`${boardPage}:${index}`];
+    const result = entry && { attempt: entry.attempt, correct: entry.correct, selected: entry.selected };
+    const item = board.items?.[index];
+    const revealed = entry?.revealed && (item.key || item.accepted);
+    return { prepared: true, id: run.id, current, result, revealed, sound,
+      finished: Boolean(entry && (entry.correct || entry.revealed || current.type === types[2])) };
+  }
+
+  function changePrepared(fields = {}) {
+    if (!commit({ ...run, ...fields })) return;
+    drawTeacher();
+    sync();
+  }
+
+  function drawPrepared() {
+    const state = preparedView();
+    const board = run.prepared.boards[boardPage - 1];
+    const index = run.positions[boardPage] ?? 0;
+    if (!run.begun) {
+      tools.append(control("button", "Begin prepared lesson", () => changePrepared({ begun: true })));
+      activityHost.replaceChildren(control("p", run.prepared.title));
+      teacherDetails(activityHost, board, index, control);
+      return;
+    }
+    const controls = control("div", "");
+    controls.className = "prepared-controls";
+    const jump = document.createElement("select");
+    jump.setAttribute("aria-label", "Jump to whiteboard");
+    jump.append(...run.prepared.boards.map(({ title }, i) => new Option(`${i + 1} · ${title}`, i + 1)));
+    jump.value = boardPage;
+    jump.onchange = () => showPrepared(run.prepared.boards.length, Number(jump.value));
+    controls.append(jump);
+    const count = board.items?.length ?? board.units?.length ?? 0;
+    const move = direction => changePrepared({
+      id: crypto.randomUUID(), positions: { ...run.positions, [boardPage]: index + direction },
+    });
+    if (count) {
+      const previous = control("button", board.units ? "Previous unit" : "Previous item", () => move(-1));
+      const next = control("button", board.units ? "Next unit" : "Next item", () => move(1));
+      previous.disabled = index === 0;
+      next.disabled = index === count - 1;
+      controls.append(previous, next);
+    }
+    if (board.items) {
+      const key = `${boardPage}:${index}`;
+      const reveal = control("button", "Reveal", () => changePrepared({
+        responses: { ...run.responses, [key]: { ...run.responses[key], revealed: true } },
+      }));
+      reveal.disabled = Boolean(state.revealed);
+      controls.append(reveal);
+      if (board.layout === "spelling") {
+        const retry = control("button", "Retry", () => {
+          const responses = { ...run.responses };
+          delete responses[key];
+          changePrepared({ id: crypto.randomUUID(), responses });
+        });
+        retry.disabled = state.result?.correct !== false || Boolean(state.revealed);
+        controls.append(retry);
+      }
+    }
+    tools.append(controls);
+    renderPreparedState(state);
+    teacherDetails(activityHost, board, index, control);
+    const response = run.responses[`${boardPage}:${index}`];
+    if (response?.submitted) {
+      activityHost.querySelector(".prepared-notes").append(control("p", `Submitted: ${response.submitted}`));
+    }
+  }
+
+  function renderPreparedState(state) {
+    const { current, result, revealed } = state;
+    activityHost.replaceChildren();
+    status.textContent = "";
+    if (!current) {
+      activityHost.append(control("p", "Your teacher will open the lesson soon."));
+      return;
+    }
+    const panel = control("div", "");
+    renderPrepared(panel, current, control);
+    activityHost.append(panel);
+    if (!current.type) return;
+    const form = answerPanel(current, !teacher && !state.finished, value => submitAnswer(state.id, value));
+    panel.append(form);
+    if (current.type === types[0]) {
+      const selected = result?.selected;
+      const correctOptions = Array.isArray(revealed) ? revealed : result?.correct ? [selected] : [];
+      [...form.querySelectorAll("button")].forEach((button, option) => {
+        const correct = correctOptions.includes(option);
+        if (!correct && option !== selected) return;
+        button.dataset.answerState = correct ? "correct" : "incorrect";
+        button.append(document.createTextNode(correct ? " · Correct answer" : " · Your answer"));
+      });
+    } else if (typeof revealed === "string") {
+      panel.append(control("p", `Answer: ${revealed}`));
+    }
+    if (result?.correct) status.textContent = "Correct!";
+    else if (result?.correct === false) {
+      status.textContent = current.type === types[0] ? "Take a look at the correct answer." : "Try again when your teacher opens Retry.";
+    }
+  }
+
+  function submitAnswer(id, value) {
+    if (pending || snapshot?.id !== id) return;
+    unlock();
+    pending = { id, attempt: crypto.randomUUID(), value };
+    status.textContent = "Checking…";
+    sync();
+    clearInterval(retryTimer);
+    retryTimer = setInterval(sync, 1500);
+  }
+
+  function gradePrepared(value) {
+    const state = preparedView();
+    if (!state.current?.type || state.finished || value.id !== state.id ||
+        typeof value.attempt !== "string" || !/^[\w-]{36}$/.test(value.attempt) ||
+        typeof value.value !== "string" || value.value.length > 250) return sync();
+    const board = run.prepared.boards[boardPage - 1];
+    const index = run.positions[boardPage] ?? 0;
+    const item = board.items[index];
+    const selected = state.current.options.indexOf(value.value);
+    if (!item.key && selected < 0) return sync();
+    const correct = item.key ? item.key.toLowerCase() === value.value.trim().toLowerCase() : item.accepted.includes(selected);
+    const response = { attempt: value.attempt, correct,
+      ...(item.key ? { submitted: value.value.trim() } : { selected, revealed: !correct }) };
+    changePrepared({ responses: { ...run.responses, [`${boardPage}:${index}`]: response },
+      completed: correct ? { ...run.completed, [boardPage]: true } : run.completed });
+  }
+
   function drawTeacher() {
     if (!teacher) return;
     const edit = control("button", "Edit lesson template", editTemplate);
     const sounds = control("button", "Sound settings", soundSettings);
     edit.dataset.privateArcade = sounds.dataset.privateArcade = "";
-    tools.replaceChildren(edit, sounds);
+    tools.replaceChildren(...(run?.prepared ? [sounds] : [edit, sounds]));
     if (!run) {
-      activityHost.replaceChildren(control("p", "Set up a reusable lesson, then start a class to share activities."));
+      tools.append(control("button", "Prepared lesson templates", () => openPreparedTemplate({
+        dialog, control, onSelect: selectPrepared,
+      })));
+    }
+    if (run?.prepared) return drawPrepared();
+    if (!run) {
+      activityHost.replaceChildren(control("p", preparedSelection
+        ? `${preparedSelection.title} is ready. Start or schedule the lesson for your selected student.`
+        : "Set up a reusable lesson, then start a class to share activities."));
+      if (preparedSelection) tools.append(control("button", "Clear prepared selection", () => selectPrepared()));
       return;
     }
     const picker = document.createElement("select");
@@ -263,6 +418,7 @@ export function mountArcade(host, { role, send, celebrate }) {
 
   function dialog(title) {
     const modal = document.createElement("dialog");
+    modal.setAttribute("aria-label", title);
     modal.append(control("h3", title), control("button", "Close", () => modal.close()));
     modal.addEventListener("close", () => modal.remove(), { once: true });
     host.append(modal);
@@ -375,7 +531,8 @@ export function mountArcade(host, { role, send, celebrate }) {
     Object.assign(reactions, { type: "checkbox", checked: sound.reactions });
     const update = () => {
       sound = { pack: pack.value, volume: Number(volume.value), mute: mute.checked, reactions: reactions.checked };
-      localStorage.setItem("tc.arcade.sound", JSON.stringify(sound));
+      try { localStorage.setItem("tc.arcade.sound", JSON.stringify(sound)); }
+      catch { status.textContent = "Sound settings apply to this tab only. Browser storage is unavailable."; }
       sync();
     };
     modal.onchange = update;
@@ -384,9 +541,20 @@ export function mountArcade(host, { role, send, celebrate }) {
     modal.showModal();
   }
 
+  function settlePending(value, closed) {
+    if (!pending || (pending.id === value.id && pending.attempt !== value.result?.attempt && !closed)) return;
+    if (pending.attempt === value.result?.attempt && feedback !== pending.attempt) {
+      feedback = pending.attempt;
+      play(value.sound || defaultSound, value.result.correct);
+    }
+    pending = undefined;
+    clearInterval(retryTimer);
+  }
+
   function receive(value) {
     if (!room || !value) return;
     if (teacher) {
+      if (run?.prepared) return gradePrepared(value);
       if (!run || value.id !== run.id || run.mode !== "open" || run.result?.correct ||
           !/^[\w-]{36}$/.test(value.attempt) || typeof value.value !== "string" || value.value.length > 250) return sync();
       if (run.attempts.includes(value.attempt) || run.attempts.length >= 250) return sync();
@@ -407,26 +575,44 @@ export function mountArcade(host, { role, send, celebrate }) {
       sync();
       return;
     }
-    if (!Number.isInteger(value.stage) || !stages[value.stage] || !["closed", "open", "reveal"].includes(value.mode)) return;
-    if (pending && (pending.id !== value.id || pending.attempt === value.result?.attempt || value.mode !== "open")) {
-      if (pending.attempt === value.result?.attempt && feedback !== pending.attempt) {
-        feedback = pending.attempt;
-        play(value.sound || defaultSound, value.result.correct);
+    if (value.prepared === true) {
+      heading.hidden = true;
+      settlePending(value, value.finished);
+      snapshot = value;
+      const signature = JSON.stringify([value.id, value.current, value.result, value.revealed, value.finished]);
+      if (showing !== signature) {
+        showing = signature;
+        onPreparedWaiting(!value.current);
+        renderPreparedState(value);
       }
-      pending = undefined;
-      clearInterval(retryTimer);
+      return;
     }
+    if (!Number.isInteger(value.stage) || !stages[value.stage] || !["closed", "open", "reveal"].includes(value.mode)) return;
+    settlePending(value, value.mode !== "open");
     snapshot = value;
     present(value);
   }
 
   drawTeacher();
   return {
-    open(id) {
+    get selection() { return preparedSelection; },
+    boardChanged(page) {
+      if (boardPage === page) return;
+      boardPage = page;
+      if (run?.prepared) changePrepared({ id: crypto.randomUUID() });
+    },
+    open(id, prepared) {
       if (room === id) return;
       room = id;
       showing = undefined;
-      run = teacher && load(runKey(), newRun(template));
+      if (teacher) {
+        run = load(runKey(), null);
+        if (!run) {
+          const fresh = prepared ? { ...newRun([]), prepared, positions: {}, responses: {} } : newRun(template);
+          if (!commit(fresh)) run = fresh;
+        }
+        if (run.prepared) showPrepared(run.prepared.boards.length);
+      }
       host.hidden = false;
       status.textContent = "";
       activityHost.replaceChildren();
@@ -436,13 +622,17 @@ export function mountArcade(host, { role, send, celebrate }) {
     close() {
       room = run = snapshot = pending = showing = feedback = undefined;
       clearInterval(retryTimer);
+      heading.hidden = false;
       activityHost.replaceChildren();
       status.textContent = "";
       host.hidden = !teacher;
       drawTeacher();
     },
     receive, sync,
-    completedActivities() { return run?.plan.filter(item => run.completed[item.stage]).map(item => item.type) || []; },
+    completedActivities() {
+      if (run?.prepared) return [run.completed[3] && types[2], run.completed[4] && types[0]].filter(Boolean);
+      return run?.plan.filter(item => run.completed[item.stage]).map(item => item.type) || [];
+    },
     setAward(callback) { award = callback; },
     observeScore(total, avatar) {
       if (!teacher || !run || !Number.isSafeInteger(total) || total < 0) return;

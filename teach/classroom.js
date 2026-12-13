@@ -1,8 +1,8 @@
-import { mountRecording } from "./recording.js?v=14";
-import { mountGreenroom } from "./greenroom.js";
-import { mountArcade } from "./arcade.js?v=14";
-import { mountBoard } from "./board.js?v=12";
-import { adjustableCamera } from "./classroom-tiles.js?v=11";
+import { mountRecording } from "./recording.js?v=16";
+import { avatarChoices, mountGreenroom, mountInviteProfile } from "./greenroom.js?v=16";
+import { mountArcade } from "./arcade.js?v=16";
+import { mountBoard } from "./board.js?v=16";
+import { adjustableCamera } from "./classroom-tiles.js?v=16";
 
 export const productionService = "https://teacherchris-classroom.vercel.app";
 const loopback = hostname => hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
@@ -124,6 +124,7 @@ export function mountClassroom(host, role) {
       <div class="recording-controls" data-recording hidden></div>
     </section>
     <section data-greenroom hidden></section>
+    <section data-invite-profile hidden></section>
     <section class="classroom-board" aria-label="Whiteboard">
       <h2 data-board-title>Shared whiteboard</h2>
       ${role === "teacher" ? `
@@ -143,6 +144,8 @@ export function mountClassroom(host, role) {
   const presentation = find("[data-presentation]");
   const people = find("[data-people]");
   const greenroom = role === "student" && mountGreenroom(find("[data-greenroom]"));
+  const profileHost = find("[data-invite-profile]");
+  const inviteProfile = role === "student" && mountInviteProfile(profileHost, profile => send("tc.profile", profile));
   const shareStatus = find("[data-share-status]");
   const message = text => { find("[data-call-status]").textContent = text; };
   const shareSupported = Boolean(navigator.mediaDevices?.getDisplayMedia);
@@ -198,6 +201,15 @@ export function mountClassroom(host, role) {
 
   const arcade = mountArcade(find("[data-arcade]"), {
     role, celebrate, send: (value, topic = "tc.arcade") => send(topic, value),
+    showPrepared(count, page) {
+      board.showPrepared(count, page);
+      copyPrepared.hidden = saveClass.hidden = true;
+    },
+    onPreparedSelection: value => api.onPreparedSelection(value),
+    onPreparedWaiting(waiting) {
+      if (waiting) greenroom?.wait?.();
+      else greenroom?.hide?.();
+    },
   });
 
   const recording = mountRecording(find("[data-recording]"), {
@@ -230,7 +242,7 @@ export function mountClassroom(host, role) {
     }).finally(() => { queue.count -= 1; });
   }
 
-  const board = mountBoard(find("[data-board]"), edits => send("tc.board", edits), role);
+  const board = mountBoard(find("[data-board]"), edits => send("tc.board", edits), role, arcade.boardChanged);
   const boardSection = find(".classroom-board");
   const copyPrepared = find("[data-copy-prepared]");
   const saveClass = find("[data-save-class]");
@@ -245,6 +257,7 @@ export function mountClassroom(host, role) {
     send(topic, board.snapshot());
     if (role === "teacher") send("tc.goal", goal ?? null);
     arcade.sync();
+    inviteProfile?.sync?.();
     recording.sync();
   }
 
@@ -273,6 +286,7 @@ export function mountClassroom(host, role) {
     // Refresh the tiny read-only projection while Rewards is connected.
     if (role === "teacher") send("tc.goal", goal ?? null);
     arcade.sync();
+    inviteProfile?.sync?.();
     recording.sync();
   }, 5000);
 
@@ -393,6 +407,8 @@ export function mountClassroom(host, role) {
     authorizeRecording: () => false,
     publishRecording: async () => { throw new Error("Replay storage is unavailable."); },
     onRoom: () => {},
+    onPreparedSelection: () => {},
+    onInviteProfile: () => {},
     prepare() {
       find("[data-call]").hidden = true;
       boardSection.hidden = false;
@@ -447,7 +463,7 @@ export function mountClassroom(host, role) {
         if (roomId !== details.room) {
           roomId = details.room;
           board.open(roomId, role);
-          arcade.open(roomId);
+          arcade.open(roomId, credentials.prepared);
           api.onRoom();
         }
         const current = new Room({ adaptiveStream: true, dynacast: true });
@@ -500,6 +516,10 @@ export function mountClassroom(host, role) {
         receive(current, "tc.recording", 512, recording.receive);
         receive(current, "tc.arcade", 12000, arcade.receive);
         if (role === "student") receive(current, "tc.celebration", 1024, celebrate);
+        if (role === "teacher") receive(current, "tc.profile", 512, value => {
+          if (typeof value?.name === "string" && value.name.length <= 40 &&
+              (value.avatar === "" || Object.hasOwn(avatarChoices, value.avatar))) api.onInviteProfile(value);
+        });
         receive(current, "tc.board", 2_000_000, edits => board.merge(edits));
         receive(current, "tc.sync", 2_000_000, edits => {
           if (edits === null) sync("tc.sync");
@@ -517,11 +537,12 @@ export function mountClassroom(host, role) {
         if (attempt !== generation || room !== current) return false;
         connected = true;
         greenroom?.hide?.();
+        inviteProfile?.open?.(credentials, false);
         audio.hidden = current.canPlaybackAudio;
         controls();
         message("Call connected.");
         boardSection.hidden = false;
-        if (copyPrepared) copyPrepared.hidden = saveClass.hidden = false;
+        if (copyPrepared) copyPrepared.hidden = saveClass.hidden = Boolean(credentials.prepared);
         syncPeer();
         return true;
       } catch (error) {
@@ -530,6 +551,7 @@ export function mountClassroom(host, role) {
         if (attempt !== generation) return false;
         join.hidden = false;
         if (error.startsAt) {
+          inviteProfile?.open?.(credentials, true);
           message(error.message);
           join.textContent = "Try to join now";
           const delay = greenroom
@@ -548,6 +570,8 @@ export function mountClassroom(host, role) {
       join.textContent = "Rejoin call";
       if (reset) {
         greenroom?.hide?.();
+        inviteProfile?.close?.();
+        api.onInviteProfile();
         ++generation;
         roomId = undefined;
         invitation = undefined;

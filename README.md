@@ -187,6 +187,28 @@ invite’s countdown and quick math without affecting Rewards. Set
 `GREENROOM_ENGT_URL` on Vercel to an approved, playable HTTPS build of EngT to
 offer it in the same greenroom. The itch.io project is currently a draft.
 
+## Teach a prepared lesson
+
+In the teacher’s whiteboard, open **Prepared lesson templates** and import the
+private lesson JSON. Preview the six boards or open **Run sheet and answer keys**.
+Choose **Use for next lesson**, select the student in Rewards, and start or
+schedule the named lesson. In class, choose **Begin prepared lesson**. Use
+**Jump to whiteboard** to skip or return. Annotations, submitted answers, and
+item positions stay with that classroom. Quiz feedback uses the arcade sound
+settings. Prepared quizzes leave Rewards awards to the teacher toolbar.
+
+For source PDFs, use **Add private PDF references** under **Lesson materials**.
+These files open in a separate teacher tab and have sharing disabled in the
+materials picker. To teach a Go Movers exercise, open the reader using the
+teacher’s link, then share the reader tab from the call. The teacher controls
+listening and answer reveals.
+
+Scheduled students can enter a classroom name, choose an avatar, and play
+Quick math while waiting. The teacher sees the name and requested avatar when
+the student joins. Use the Rewards picker to confirm the avatar on the selected
+roster profile. The classroom name and avatar preference are stored by invite in the
+student’s browser.
+
 ## Configure the optional lesson services
 
 The classroom service uses the teacher’s signed lesson capability and the

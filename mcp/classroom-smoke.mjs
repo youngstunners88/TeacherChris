@@ -5,6 +5,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { verifyPreparedLesson } from "./prepared-lesson-smoke.mjs";
 
 const { LIVEKIT_BIN, LIVEKIT_CLIENT, REWARDS_SRC, CHROME_BIN = "/usr/bin/chromium",
   CLASSROOM_SERVICE_URL = "https://teacherchris-classroom.vercel.app" } = process.env;
@@ -69,7 +70,7 @@ async function healthy(url, options) {
   throw new Error("A local test service did not start.");
 }
 const browsers = [];
-async function profile(executablePath = CHROME_BIN) {
+async function profile(executablePath = CHROME_BIN, touch = false) {
   const browser = await chromium.launch({ executablePath, headless: !recordingFixture, args: [
     "--no-sandbox", "--use-fake-device-for-media-stream",
     ...(!recordingFixture ? ["--use-fake-ui-for-media-stream"] : []),
@@ -77,7 +78,7 @@ async function profile(executablePath = CHROME_BIN) {
     ...(recordingFixture ? ["--auto-accept-this-tab-capture", "--window-size=1440,960"] : []),
   ] });
   browsers.push(browser);
-  const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write", "camera", "microphone"] });
+  const context = await browser.newContext({ hasTouch: touch, permissions: ["clipboard-read", "clipboard-write", "camera", "microphone"] });
   await context.route("https://**/*", async route => {
     const url = new URL(route.request().url());
     if (recordingFixture && url.origin === replayOrigin) {
@@ -160,7 +161,12 @@ async function share(sender, receiver, name) {
   await receiver.locator(`[aria-label="${name} is sharing a screen"]`).waitFor({ state: "hidden" });
 }
 
-try {
+const preparedCase = (teacher, student, traffic) => verifyPreparedLesson({
+  teacher, student, file: process.env.PREPARED_LESSON_FILE,
+  references: process.env.PRIVATE_REFERENCE_FILES?.split("\n"), displayed, put, traffic,
+});
+
+async function smoke() {
   let sfu;
   if (!deployed) {
     await new Promise(resolve => server.listen(8844, "127.0.0.1", resolve));
@@ -226,7 +232,7 @@ try {
   await portfolio.locator("#lightbox.active").waitFor({ state: "detached" });
   await portfolio.close();
   console.log("Local portfolio CSS, menu, and lightbox passed.");
-  const { page: student } = await profile(process.env.STUDENT_CHROME_BIN);
+  const { page: student } = await profile(process.env.STUDENT_CHROME_BIN, Boolean(process.env.PREPARED_LESSON_FILE));
   await student.addInitScript(() => {
     document.addEventListener("load", event => {
       if (!event.target.src?.includes("/livekit-client@")) return;
@@ -313,6 +319,7 @@ try {
     await teacher.getByLabel("Classroom service URL").fill(tokenService);
     await teacher.getByRole("button", { name: "Save service" }).click();
   }
+  if (process.env.PREPARED_ONLY === "1") return preparedCase(teacher, student, ideaTraffic);
   await teacher.getByRole("button", { name: "Schedule lesson", exact: true }).click();
   const startsAt = new Date(Date.now() + 10 * 60 * 1000);
   const localDate = new Date(startsAt - startsAt.getTimezoneOffset() * 60 * 1000).toISOString().slice(0, 16);
@@ -886,6 +893,11 @@ try {
   assert.equal(await teacher.locator("[data-items] image").count(), 0);
   assert.equal(await teacher.getByLabel("Try next").inputValue(), "Unsaved synthetic revision");
   console.log("Custom invite confirmation, draft preservation, and image isolation passed.");
+  if (process.env.PREPARED_LESSON_FILE) await preparedCase(teacher, student, ideaTraffic);
+}
+
+try {
+  await smoke();
 } finally {
   for (const browser of browsers) await browser.close().catch(() => {});
   for (const child of children) if (child.exitCode === null) child.kill();

@@ -138,7 +138,7 @@ function drawItem(item, worksheetSize = 100) {
   return node;
 }
 
-export function mountBoard(host, send, participantRole) {
+export function mountBoard(host, send, participantRole, onPage = () => {}) {
   host.innerHTML = `
     <div class="board-controls">
       <div class="actions" aria-label="Board tools">
@@ -211,7 +211,7 @@ export function mountBoard(host, send, participantRole) {
   const edits = new Map();
   const history = [];
   let key, role, tool = "select", clock = 0, selected, gesture, revision = 0;
-  let zoomIndex = 0, pageBusy = false, loadPage, displayedBoard = 1;
+  let zoomIndex = 0, pageBusy = false, loadPage, displayedBoard = 1, preparedCount;
   const preparationKey = `${cachePrefix}teacher:${preparationRoom}`;
   const deck = () => edits.get(deckId)?.item ?? firstBoard;
   const currentWorksheetId = () => worksheetId(deck().page);
@@ -224,7 +224,7 @@ export function mountBoard(host, send, participantRole) {
   function goToBoard(offset) {
     const { page, total } = deck();
     const target = page + offset;
-    if (!validBoard(target)) return;
+    if (!validBoard(target) || target > (preparedCount ?? boardPagesLimit)) return;
     change(deckId, { kind: "deck", page: target, total: Math.max(total, target) }, false);
   }
 
@@ -316,8 +316,8 @@ export function mountBoard(host, send, participantRole) {
     find("[data-board-page]").textContent = `Whiteboard ${page} of ${total}`;
     if (previousBoard) {
       previousBoard.disabled = page === 1;
-      nextBoard.disabled = page === boardPagesLimit;
-      nextBoard.title = page === total ? "Create a blank whiteboard" : "Go to the next whiteboard";
+      nextBoard.disabled = page >= (preparedCount ?? boardPagesLimit);
+      nextBoard.title = !preparedCount && page === total ? "Create a blank whiteboard" : "Go to the next whiteboard";
     }
     layer.replaceChildren();
     tray.replaceChildren();
@@ -340,6 +340,7 @@ export function mountBoard(host, send, participantRole) {
     }
     updateControls();
     updateWorksheetControls();
+    onPage(page);
   }
 
   function persist() {
@@ -600,7 +601,7 @@ export function mountBoard(host, send, participantRole) {
 
   function reset() {
     revision += 1;
-    key = undefined;
+    key = preparedCount = undefined;
     edits.clear();
     history.length = 0;
     clock = 0;
@@ -615,6 +616,13 @@ export function mountBoard(host, send, participantRole) {
   return {
     setPageLoader(loader) { loadPage = loader; },
     revision: () => revision,
+    showPrepared(count, page = deck().page) {
+      preparedCount = count;
+      const target = Math.min(page, count);
+      if (deck().page !== target || deck().total !== count) {
+        change(deckId, { kind: "deck", page: target, total: count }, false);
+      } else render();
+    },
     prepare() { this.open(preparationRoom, "teacher"); },
     copyPreparation() {
       let source;

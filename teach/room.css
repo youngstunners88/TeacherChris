@@ -164,3 +164,34 @@ iframe { display: block; width: 100%; border: 0; }
 .tc-recording :is(#lesson-services, #lesson-notes, #lesson-ideas, #full-rewards, #students, #class-picker, #choose-avatar, #status, #scheduled-lessons, #lesson-launch, #legacy-call, [data-private-arcade]) {
   display: none;
 }
+
+.prepared-board { padding: clamp(.75rem, 3vw, 1.5rem); background: #fff; color: #182133; border: 1px solid #d6dfed; border-radius: .8rem; }
+.prepared-board > h3 { margin: 0 0 .6rem; }
+.prepared-board p { margin: .6rem 0; }
+.prepared-board ul { padding-inline-start: 1.4rem; }
+.prepared-board li + li { margin-top: .6rem; }
+.prepared-questions h3 { font-size: 1rem; }
+.prepared-questions ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: clamp(1rem, 4vw, 3rem); margin-block: 1.35rem; }
+.prepared-questions li { margin: 0; font-size: clamp(1.6rem, 5vw, 3rem); font-weight: 800; }
+.prepared-questions li + li { margin: 0; }
+.prepared-language section + section { margin-top: 1.4rem; border-top: 1px solid #d6dfed; padding-top: 1rem; }
+.prepared-language h4 { margin: 0; }
+.prepared-language dl { display: grid; gap: .55rem; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); }
+.prepared-language dl div { padding: .55rem; background: #eef4ff; border-inline-start: 4px solid #315ca4; }
+.prepared-language dl div:nth-child(2) { background: #e9f7f1; border-color: #227451; }
+.prepared-language dl div:nth-child(3) { background: #fff2da; border-color: #925d13; }
+.prepared-language dl div:nth-child(4) { background: #f5eeff; border-color: #7642a6; }
+.prepared-language dt { font-weight: 800; }
+.prepared-language dd { margin: 0; }
+.prepared-grammar .arcade-answers { display: grid; gap: .65rem; }
+.prepared-board button { min-height: 44px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.prepared-board button[data-answer-state] { opacity: 1; }
+.prepared-board button[data-answer-state="incorrect"] { border: 2px solid #9d3b32; background: #fff0ed; color: #721f16; }
+.prepared-board button[data-answer-state="correct"] { border: 3px solid #1e7150; border-radius: 1.4rem; background: #e6f8ed; color: #144b36; }
+.prepared-notes { margin-block: .75rem; }
+.prepared-controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block: .75rem; }
+
+.invite-profile details { margin-block: .35rem; }
+.invite-profile label { display: inline-grid; gap: .3rem; margin: .5rem .65rem .25rem 0; }
+.invite-profile input, .invite-profile select { min-height: 44px; box-sizing: border-box; max-width: 100%; }
+.invite-profile img { vertical-align: middle; border-radius: 50%; object-fit: cover; }

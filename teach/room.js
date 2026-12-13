@@ -1,8 +1,9 @@
-import { mountLessonServices } from "./lesson-services.js?v=14";
-import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=14";
-import { mountLessonNotes } from "./lesson-notes.js?v=14";
-import { mountLessonIdeas } from "./lesson-ideas.js?v=9";
-import { mountLessonMaterials } from "./lesson-materials.js?v=12";
+import { avatarChoices } from "./greenroom.js?v=16";
+import { mountLessonServices } from "./lesson-services.js?v=16";
+import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=16";
+import { mountLessonNotes } from "./lesson-notes.js?v=16";
+import { mountLessonIdeas } from "./lesson-ideas.js?v=16";
+import { mountLessonMaterials } from "./lesson-materials.js?v=16";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
@@ -105,6 +106,9 @@ function updateClassroom() {
   startLesson.hidden = Boolean(activeLesson);
   launchHelp.hidden = Boolean(activeLesson);
   startLesson.disabled = starting || !selected;
+  const prepared = classroom.arcade.selection;
+  startLesson.textContent = prepared ? `Start ${prepared.title}` : "Start lesson";
+  scheduleButton.textContent = prepared ? `Schedule ${prepared.title}` : "Schedule lesson";
   setupButton.disabled = starting;
   scheduleButton.hidden = Boolean(activeLesson);
   scheduleButton.disabled = starting || !selected;
@@ -153,7 +157,8 @@ function joinClassroom() {
     find("#call-status").textContent = "";
   }
   updateClassroom();
-  classroom.join({ endpoint: activeLesson.endpoint, capability: activeLesson.teacher, room: activeLesson.room });
+  classroom.join({ endpoint: activeLesson.endpoint, capability: activeLesson.teacher,
+    room: activeLesson.room, prepared: activeLesson.prepared });
 }
 
 function activateLesson(lesson) {
@@ -172,12 +177,13 @@ startLesson.onclick = async () => {
   updateClassroom();
   lessonStatus.textContent = "Starting classroom…";
   const service = endpoint;
+  const prepared = classroom.arcade.selection;
   try {
     const invite = await classroomRequest(service, "/classrooms");
     if (selected.classId !== current?.classId || selected.studentId !== selectedId) {
       throw new Error("The Rewards selection changed. Start the lesson again for the correct student.");
     }
-    activateLesson({ ...invite, ...selected, endpoint: service });
+    activateLesson({ ...invite, ...selected, endpoint: service, prepared });
   } catch (error) {
     lessonStatus.textContent = error.message === "Failed to fetch"
       ? "Cannot reach the classroom service. LiveKit Meet is available below." : error.message;
@@ -211,7 +217,7 @@ function renderScheduled() {
   for (const lesson of scheduled) {
     const row = document.createElement("div");
     const details = document.createElement("p");
-    details.textContent = `${lesson.name} · ${new Date(lesson.startsAt).toLocaleString()}`;
+    details.textContent = `${lesson.prepared ? lesson.prepared.title + " · " : ""}${lesson.name} · ${new Date(lesson.startsAt).toLocaleString()}`;
     const copy = document.createElement("button");
     copy.textContent = "Copy lesson invite";
     copy.onclick = () => copyLessonInvite(lesson, copy);
@@ -255,15 +261,20 @@ scheduleForm.onsubmit = async event => {
     errorText.textContent = "Choose a future lesson time.";
     return;
   }
-  const name = current.students.find(student => student.id === selected.studentId).name;
+  const name = current.students.find(student => student.id === selected.studentId)?.name;
+  if (!name) {
+    errorText.textContent = "Select a student from the current Rewards class.";
+    return;
+  }
   const service = endpoint;
+  const prepared = classroom.arcade.selection;
   starting = true;
   event.submitter.disabled = true;
   updateClassroom();
   try {
     const invite = await classroomRequest(service, "/classrooms", { startsAt });
     scheduled = scheduled.filter(item => item.expiresAt > Date.now());
-    scheduled.push({ ...invite, ...selected, name, endpoint: service });
+    scheduled.push({ ...invite, ...selected, name, endpoint: service, prepared });
     scheduled.sort((a, b) => a.startsAt - b.startsAt);
     renderScheduled();
     scheduledPanel.open = true;
@@ -290,8 +301,10 @@ endLesson.onclick = async () => {
   }
   const currentLesson = activeLesson;
   endLesson.disabled = true;
-  const proceed = await services.sendAfterClass();
-  endLesson.disabled = false;
+  let proceed = false;
+  try { proceed = await services.sendAfterClass(); }
+  catch (error) { lessonStatus.textContent = error.message; }
+  finally { endLesson.disabled = false; }
   if (!proceed || currentLesson !== activeLesson) return;
   services.reset();
   notes.finish();
@@ -304,6 +317,20 @@ endLesson.onclick = async () => {
 };
 
 classroom.onRoom = updateClassroom;
+classroom.onPreparedSelection = updateClassroom;
+const inviteProfile = find("#invite-profile-review");
+const inviteProfileText = inviteProfile.querySelector("span");
+const reviewAvatar = inviteProfile.querySelector("button");
+reviewAvatar.onclick = () => avatarButton.click();
+classroom.onInviteProfile = profile => {
+  const avatar = profile && avatarChoices[profile.avatar];
+  inviteProfile.hidden = !profile?.name && !avatar;
+  inviteProfileText.textContent = [
+    profile?.name && `Classroom name: ${profile.name}`,
+    avatar && `Requested avatar: ${avatar.name}`,
+  ].filter(Boolean).join(" · ");
+  reviewAvatar.hidden = !avatar;
+};
 classroom.arcade.setAward(amount => {
   if (!activeLesson || !bridge) return false;
   return window.TeacherChrisRoom.awardPoints({
@@ -430,13 +457,16 @@ window.TeacherChrisRoom = Object.freeze({
   },
   awardPoints(args) {
     const { classId, students, goal } = invoke("award", args);
-    status.textContent = `+${args.amount} for ${students.find(student => student.id === args.studentId).name}.`;
-    return { classId, student: students.find(student => student.id === args.studentId), goal };
+    const student = students.find(item => item.id === args.studentId);
+    status.textContent = student ? `+${args.amount} for ${student.name}.` : `+${args.amount} awarded.`;
+    window.dispatchEvent(new CustomEvent("tc:award", { detail: { amount: args.amount, studentId: args.studentId } }));
+    return { classId, student, goal };
   },
   giveWarning(args) {
     const { classId, students } = invoke("warning", args);
     const student = students.find(item => item.id === args.studentId);
-    status.textContent = `Warning given to ${student.name}.`;
+    status.textContent = student ? `Warning given to ${student.name}.` : "Warning given.";
+    window.dispatchEvent(new CustomEvent("tc:award", { detail: { warning: true, studentId: args.studentId } }));
     return { classId, student };
   },
 });
