@@ -1,4 +1,4 @@
-import { worksheetDimension } from "./board.js?v=20";
+import { worksheetDimension } from "./board.js?v=22";
 
 const pdfType = "application/pdf";
 const imageType = /^image\/(png|jpeg|webp|gif)$/;

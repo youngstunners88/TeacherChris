@@ -69,7 +69,7 @@
   }
 
   window.addEventListener("storage", event => {
-    if (event.storageArea !== localStorage || !event.key?.startsWith("rewards.")) return;
+    if (event.storageArea !== localStorage || !event.key?.startsWith("tcrewards.")) return;
     registerSoloClasses();
     loadClassData();
     render();

@@ -32,6 +32,10 @@ const teacherRoot = fileURLToPath(new URL("..", import.meta.url));
 const types = { ".html": "text/html", ".json": "application/json", ".js": "application/javascript", ".mjs": "application/javascript", ".css": "text/css",
   ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml" };
 let rewardsRequests = 0;
+// The room uses its own Rewards fork. The tests give it the upstream demo
+// classes and a synthetic copy of the upstream roster.
+const forkPrefix = "/TeacherChris/rewards/";
+const forkConfig = source => source + "\nwindow.REWARDS_CONFIG.classes = null;\n";
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, origin).pathname;
   const isRewards = path.startsWith("/Rewards/");
@@ -39,9 +43,12 @@ const server = createServer(async (request, response) => {
   const relative = isRewards ? path.slice(9) : path.replace(/^\/TeacherChris\//, "");
   const file = resolve(root, relative.endsWith("/") || !relative ? relative + "index.html" : relative);
   if (!file.startsWith(root + "/")) return response.writeHead(404).end();
-  if (isRewards) rewardsRequests += 1;
+  const isFork = path.startsWith(forkPrefix);
+  if (isRewards || isFork) rewardsRequests += 1;
   try {
     let value = await readFile(file);
+    if (isFork && relative === "rewards/config.js") value = forkConfig(value.toString());
+    if (isFork && relative === "rewards/students.js") value = syntheticRoster(await readFile(resolve(REWARDS_SRC, "students.js"), "utf8"));
     if (isRewards && relative === "config.js") {
       value = disableSync(value.toString());
     }
@@ -99,6 +106,19 @@ async function profile(executablePath = CHROME_BIN, touch = false) {
         headers: { "access-control-allow-origin": "*" }, body: await readFile(LIVEKIT_CLIENT) });
     }
     if (!deployed) return route.abort();
+    if (url.origin === origin && url.pathname.startsWith(forkPrefix)) {
+      rewardsRequests += 1;
+      const name = url.pathname.slice(forkPrefix.length);
+      if (name === "students.js") {
+        const upstream = await route.fetch({ url: origin + "/Rewards/students.js" });
+        return route.fulfill({ response: upstream, body: syntheticRoster(await upstream.text()) });
+      }
+      if (name === "config.js") {
+        const body = process.env.PAGES_ROOT ? await readFile(resolve(process.env.PAGES_ROOT, "rewards/config.js"), "utf8")
+          : await (await route.fetch()).text();
+        return route.fulfill({ contentType: "application/javascript", body: forkConfig(body) });
+      }
+    }
     // PAGES_ROOT tests a local checkout against the live classroom service before publishing.
     if (process.env.PAGES_ROOT && url.origin === origin && url.pathname.startsWith("/TeacherChris/")) {
       const file = resolve(process.env.PAGES_ROOT, url.pathname.slice("/TeacherChris/".length) || "index.html");

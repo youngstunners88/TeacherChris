@@ -8,8 +8,8 @@ TeacherChris already provides a live classroom with LiveKit, student invitations
 
 ## Preserve the classroom and its data
 
-- Make all implementation changes in TeacherChris. Use Rewards through its existing adapter and keep the Rewards repository and live scores untouched.
-- Keep Rewards authoritative for rosters, avatars, points, dance-break settings, and saved closeouts. Reuse the existing Lesson Log through `teach/lesson-notes.js` and `teach/rewards-bridge.js`.
+- Make all implementation changes in TeacherChris. Since 2026-12-13 the room uses its own isolated Rewards fork in `rewards/` (from Rewards `e2c1efd`, MIT): `tcrewards.` storage keys, no default classes or students, sync and the AI summary endpoint off. The owner chose this so the main Rewards app's other students never appear in the teaching room. Keep the upstream Rewards repository and its live scores untouched; refresh the fork as described in `rewards/README.md`.
+- Keep the fork authoritative for the room's rosters, avatars, points, dance-break settings, and saved closeouts. Reuse its Lesson Log through `teach/lesson-notes.js` and `teach/rewards-bridge.js`. The only read of the main app's data is the teacher-confirmed one-time copy of `teacherchris-solo-` classes in `teach/room.js`.
 - Keep private teacher data out of student pages, invitations, board traffic, public artifacts, and logs. Use synthetic students and isolated browser profiles with Rewards sync disabled for regression tests.
 
 ## Teachers’ Chair integration

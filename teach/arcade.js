@@ -1,4 +1,4 @@
-import { openPreparedTemplate, projectPrepared, readPrepared, renderPrepared, teacherDetails } from "./prepared-lesson.js?v=20";
+import { openPreparedTemplate, projectPrepared, readPrepared, renderPrepared, teacherDetails } from "./prepared-lesson.js?v=22";
 
 const stages = ["Greenroom", "Warm-up", "Teach and model", "Student practice", "Challenge", "Closeout and replay"];
 const types = ["Multiple choice", "Unscramble", "Spelling"];

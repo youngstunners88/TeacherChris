@@ -1,6 +1,7 @@
 // The student's play pen: games to play until the teacher joins (or after they
 // leave). Everything stays in this browser — no Rewards, no network, no names.
-import { toAudioBuffer } from "./codeaudio.js?v=20";
+import { toAudioBuffer } from "./codeaudio.js?v=22";
+import { createDice } from "./dice.js?v=22";
 
 const engtURL = new URL("/EngT/", location.origin).href;
 const starsKey = "tc.playpen.stars";
@@ -161,6 +162,44 @@ function makeTen(host, award) {
   deal();
 }
 
+function spaceDice(host, award) {
+  const tray = element("div");
+  const dice = createDice(tray, 2);
+  const question = element("p", { class: "blaster-question", "aria-live": "polite" }, "Roll the dice!");
+  const options = element("div", { class: "blaster-options" });
+  const feedback = element("p", { class: "playpen-feedback", role: "status" });
+  const roll = element("button", { type: "button", class: "dice-roll-button", onclick: async () => {
+    roll.disabled = true;
+    options.replaceChildren();
+    feedback.textContent = "";
+    question.textContent = "Rolling…";
+    const [a, b] = await dice.roll();
+    question.textContent = `${a} + ${b} = ?`;
+    const total = a + b;
+    const choices = new Set([total]);
+    while (choices.size < 4) choices.add(Math.max(2, Math.min(12, total + random(-3, 3))));
+    options.replaceChildren(...shuffle([...choices]).map((choice, index) => element("button", {
+      type: "button", class: `blaster-option tone-${index}`, onclick: event => {
+        if (choice === total) {
+          award(1);
+          event.currentTarget.classList.add("is-right");
+          feedback.textContent = total === 12 ? "🎉 Double six! Amazing!" : "Correct! Roll again!";
+          sound(total === 12 ? "levelup" : "correct");
+          if (a === b) confetti(host);
+          for (const button of options.children) button.disabled = true;
+          roll.disabled = false;
+        } else {
+          event.currentTarget.classList.add("is-wrong");
+          event.currentTarget.disabled = true;
+          feedback.textContent = "Count the dots again!";
+          sound("wrong");
+        }
+      } }, String(choice))));
+  } }, "🎲 Roll the dice");
+  host.replaceChildren(element("h3", {}, "🎲 Space Dice"),
+    element("p", { class: "playpen-hint" }, "Roll two dice and add up the dots. Doubles make confetti!"), tray, roll, question, options, feedback);
+}
+
 async function englishBlox(host) {
   host.replaceChildren(element("h3", {}, "🧱 English Blox"), element("p", { class: "playpen-hint" }, "Loading the word game…"));
   let ready = false;
@@ -178,7 +217,7 @@ async function englishBlox(host) {
 }
 
 export function mountPlaypen(host) {
-  const games = { blaster: ["🚀", "Number Blaster", numberBlaster], maketen: ["🔟", "Make Ten", makeTen], engt: ["🧱", "English Blox", englishBlox] };
+  const games = { blaster: ["🚀", "Number Blaster", numberBlaster], maketen: ["🔟", "Make Ten", makeTen], dice: ["🎲", "Space Dice", spaceDice], engt: ["🧱", "English Blox", englishBlox] };
   let stars = 0;
   try { stars = Number(localStorage.getItem(starsKey)) || 0; } catch { /* Stars reset each visit. */ }
   const starCount = element("span", {}, String(stars));

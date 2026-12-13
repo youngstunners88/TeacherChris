@@ -1,9 +1,9 @@
-import { avatarChoices } from "./greenroom.js?v=20";
-import { mountLessonServices } from "./lesson-services.js?v=20";
-import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=20";
-import { mountLessonNotes } from "./lesson-notes.js?v=20";
-import { mountLessonIdeas } from "./lesson-ideas.js?v=20";
-import { mountLessonMaterials } from "./lesson-materials.js?v=20";
+import { avatarChoices } from "./greenroom.js?v=22";
+import { mountLessonServices } from "./lesson-services.js?v=22";
+import { classroomRequest, isInvite, mountClassroom, productionService, rewardsPath, serviceURL } from "./classroom.js?v=22";
+import { mountLessonNotes } from "./lesson-notes.js?v=22";
+import { mountLessonIdeas } from "./lesson-ideas.js?v=22";
+import { mountLessonMaterials } from "./lesson-materials.js?v=22";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
@@ -499,8 +499,8 @@ function attach() {
 
   attempt(() => {
     const child = frame.contentWindow;
-    if (child.location.origin !== location.origin || !["/Rewards/", "/Rewards/index.html"].includes(child.location.pathname)) {
-      throw new Error("Rewards must load from /Rewards/ on this site.");
+    if (child.location.origin !== location.origin || ![rewardsPath, rewardsPath + "index.html"].includes(child.location.pathname)) {
+      throw new Error("Classroom Rewards must load from this site.");
     }
 
     const ready = () => {
@@ -524,8 +524,54 @@ function attach() {
   });
 }
 
+// One-time move of the 1-on-1 students this room created in the main Rewards
+// app into the classroom fork. Only "teacherchris-solo-" classes are copied;
+// the main app's other classes and students are never read into the fork.
+const soloClass = /^teacherchris-solo-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const importDone = "tc.rewards.imported.v1";
+function readJSON(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function importableStudents() {
+  let done = [];
+  try { done = readJSON(importDone, []); } catch { return []; }
+  const here = new Set(readJSON("tcrewards.roster.custom.v1", []).map(student => student.classId));
+  return readJSON("rewards.roster.custom.v1", []).filter(student => typeof student?.classId === "string" &&
+    soloClass.test(student.classId) && !here.has(student.classId) && !done.includes(student.classId));
+}
+function offerImport() {
+  const panel = find("#rewards-import");
+  const waiting = importableStudents();
+  panel.hidden = !waiting.length;
+  if (!waiting.length) return;
+  panel.querySelector("span").textContent = `Your earlier 1-on-1 ${waiting.length === 1 ? "student" : "students"} (` +
+    waiting.map(student => student.name).join(", ") + ") can join this classroom’s own Rewards with their points.";
+  panel.querySelector("button").onclick = () => {
+    try {
+      const roster = readJSON("tcrewards.roster.custom.v1", []);
+      const claims = readJSON("tcrewards.avatarClaims.v1", {});
+      const mainClaims = readJSON("rewards.avatarClaims.v1", {});
+      for (const student of waiting) {
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith(`rewards.${student.classId}.`)) localStorage.setItem("tc" + key, localStorage.getItem(key));
+        }
+        roster.push(student);
+        if (mainClaims[student.id]) claims[student.id] = mainClaims[student.id];
+      }
+      localStorage.setItem("tcrewards.roster.custom.v1", JSON.stringify(roster));
+      localStorage.setItem("tcrewards.avatarClaims.v1", JSON.stringify(claims));
+      localStorage.setItem("tcrewards.activeClass.v1", waiting[0].classId);
+      localStorage.setItem(importDone, JSON.stringify([...readJSON(importDone, []), ...waiting.map(student => student.classId)]));
+      panel.hidden = true;
+      status.textContent = "Students moved into the classroom Rewards. Your main Rewards app is unchanged.";
+      frame.src = rewardsPath;
+    } catch { status.textContent = "This browser could not copy the students. Try again after freeing site storage."; }
+  };
+}
+offerImport();
+
 frame.addEventListener("load", attach);
-frame.src = "/Rewards/";
+frame.src = rewardsPath;
 window.setInterval(() => {
   if (bridge) attempt(() => invoke("snapshot"));
 }, 1000);

@@ -109,7 +109,7 @@ export function mountInviteProfile(host, send) {
     image.alt = "";
     image.hidden = true;
     preview.append(image);
-    return { id, image, path: `/Rewards/assets/images/avatars/${avatar.file}` };
+    return { id, image, path: new URL(`../rewards/assets/images/avatars/${avatar.file}`, import.meta.url).pathname };
   });
   choice.append(...Object.entries(avatarChoices).map(([id, entry]) => new Option(entry.name, id)));
   const prefix = "tc.invite.profile.";

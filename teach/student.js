@@ -1,8 +1,8 @@
-import { isInvite, knownService, mountClassroom, serviceURL } from "./classroom.js?v=20";
+import { isInvite, knownService, mountClassroom, serviceURL } from "./classroom.js?v=22";
 
 const classroom = mountClassroom(document.querySelector("#classroom"), "student");
 // The play pen keeps the student busy until the teacher joins, and after they leave.
-import("./play/playpen.js?v=20").then(({ mountPlaypen }) => {
+import("./play/playpen.js?v=22").then(({ mountPlaypen }) => {
   const playpen = mountPlaypen(document.querySelector("#playpen"));
   playpen.teacherHere(classroom.peerPresent);
   classroom.onPresence = here => playpen.teacherHere(here);
@@ -70,4 +70,4 @@ classroom.onGoal = displayGoal;
 window.addEventListener("hashchange", () => { if (location.hash) openInvite(); });
 openInvite();
 // Decorative command-center layer; the classroom works without it.
-import("./fx.js?v=20").then(fx => fx.mountFx("student")).catch(() => {});
+import("./fx.js?v=22").then(fx => fx.mountFx("student")).catch(() => {});

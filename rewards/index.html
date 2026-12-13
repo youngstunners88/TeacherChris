@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rewards — Classroom Point Tracker</title>
+    <script>try{var t=localStorage.getItem("tcrewards.theme.v1");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+    <link rel="stylesheet" href="./themes.css?v=32" />
+    <link rel="stylesheet" href="./style.css?v=32" />
+  </head>
+  <body>
+    <div id="bg-decor" aria-hidden="true">
+      <div class="blob b1"></div>
+      <div class="blob b2"></div>
+      <div class="blob b3"></div>
+      <div class="blob b4"></div>
+      <div class="blob b5"></div>
+      <div class="blob b6"></div>
+      <span class="star s1">✦</span>
+      <span class="star s2">✧</span>
+      <span class="star s3">✦</span>
+      <span class="star s4">✧</span>
+      <span class="star s5">✦</span>
+    </div>
+    <main id="app">
+      <header class="app-header">
+        <h1>⭐ Rewards</h1>
+        <div class="header-actions">
+          <button id="lesson-log-btn" class="btn btn-ghost" type="button" aria-label="Open lesson log">📝 Lesson Log</button>
+          <button id="calendar-btn" class="btn btn-ghost" type="button" aria-label="Open class history">📅 History</button>
+          <button id="settings-btn" class="btn btn-ghost" type="button">⚙ Settings</button>
+        </div>
+      </header>
+
+      <section class="class-picker-wrap" aria-label="Choose class">
+        <div id="class-picker" class="class-picker"></div>
+      </section>
+
+      <section id="goal-meter" class="goal-meter" aria-label="Class goal"></section>
+
+      <section class="date-bar" aria-label="Today">
+        <span id="today-label" class="today-label"></span>
+      </section>
+
+      <section class="reward-bar" aria-label="Give points">
+        <span class="reward-label">Give points:</span>
+        <button class="btn btn-point" data-action="+1" type="button" disabled>+1 point</button>
+        <button class="btn btn-point" data-action="+2" type="button" disabled>+2 points</button>
+        <button class="btn btn-point" data-action="+3" type="button" disabled>+3 points</button>
+        <button class="btn btn-point" data-action="+5" type="button" disabled>+5 points</button>
+        <button class="btn btn-sad" data-action="sad" type="button" disabled>☹ Sad face</button>
+        <button class="btn btn-noise" id="noise-btn" type="button" title="Class noise control: one warning, then each click adds points to the dance-break goal">🔊 Too loud!</button>
+      </section>
+
+      <section aria-label="Students">
+        <div id="student-grid" class="student-grid"></div>
+      </section>
+
+      <section class="leaderboard-wrap" aria-label="Leaderboard">
+        <div class="leaderboard-head">
+          <h2>🏆 Leaderboard — <span id="leaderboard-scope-label">Today</span></h2>
+          <button id="leaderboard-toggle" class="btn btn-ghost btn-sm" type="button">Show all-time</button>
+        </div>
+        <ol id="leaderboard" class="leaderboard"></ol>
+      </section>
+
+      <section class="test-scores-wrap" aria-label="Test scores">
+        <div class="leaderboard-head">
+          <h2>🧪 Test Scores</h2>
+          <button id="add-test-score-btn" class="btn btn-ghost btn-sm" type="button">+ Add score</button>
+        </div>
+        <ul id="test-scores-list" class="test-scores-list"></ul>
+      </section>
+    </main>
+
+    <script src="./config.js?v=32"></script>
+    <script src="./logic.js?v=32"></script>
+    <script src="./sync.js?v=32"></script>
+    <script src="./students.js?v=32"></script>
+    <script src="./migrations.js?v=32"></script>
+    <script src="./avatars.js?v=32"></script>
+    <script src="./reactions.js?v=32"></script>
+    <script src="./orbs.js?v=32"></script>
+    <script src="./script.js?v=32"></script>
+    <input type="file" id="backup-file-input" accept="application/json" style="display:none" />
+  </body>
+</html>

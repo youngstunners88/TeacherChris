@@ -1,10 +1,13 @@
-import { mountRecording } from "./recording.js?v=20";
-import { avatarChoices, mountGreenroom, mountInviteProfile } from "./greenroom.js?v=20";
-import { mountArcade } from "./arcade.js?v=20";
-import { mountBoard } from "./board.js?v=20";
-import { adjustableCamera } from "./classroom-tiles.js?v=20";
+import { mountRecording } from "./recording.js?v=22";
+import { avatarChoices, mountGreenroom, mountInviteProfile } from "./greenroom.js?v=22";
+import { mountArcade } from "./arcade.js?v=22";
+import { mountBoard } from "./board.js?v=22";
+import { adjustableCamera } from "./classroom-tiles.js?v=22";
+import { createDice } from "./play/dice.js?v=22";
 
 export const productionService = "https://teacherchris-classroom.vercel.app";
+// The classroom's own Rewards fork, isolated from the main Rewards app.
+export const rewardsPath = new URL("../rewards/", import.meta.url).pathname;
 const loopback = hostname => hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 const roomPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export const isInvite = value => typeof value === "string" &&
@@ -186,7 +189,7 @@ export function mountClassroom(host, role) {
     if (!cameraTile && typeof event.avatar === "string") {
       try {
         const url = new URL(event.avatar);
-        if (url.origin === location.origin && url.pathname.startsWith("/Rewards/")) {
+        if (url.origin === location.origin && url.pathname.startsWith(rewardsPath)) {
           const image = document.createElement("img");
           image.src = url.href;
           image.alt = "";
@@ -244,6 +247,38 @@ export function mountClassroom(host, role) {
 
   const board = mountBoard(find("[data-board]"), edits => send("tc.board", edits), role, arcade.boardChanged);
   const boardSection = find(".classroom-board");
+
+  // Shared dice: either participant rolls, both see the same faces land.
+  const diceStage = document.createElement("div");
+  diceStage.className = "board-dice";
+  diceStage.hidden = true;
+  const diceFaces = document.createElement("div");
+  const diceTotal = document.createElement("p");
+  diceTotal.setAttribute("role", "status");
+  diceStage.append(diceFaces, diceTotal);
+  find(".board-stage").append(diceStage);
+  const sharedDice = createDice(diceFaces, 2);
+  let diceHide;
+  async function showRoll(values, who) {
+    clearTimeout(diceHide);
+    diceStage.hidden = false;
+    diceTotal.textContent = "Rolling…";
+    await sharedDice.roll(values);
+    diceTotal.textContent = `${who} rolled ${values[0]} + ${values[1]} = ${values[0] + values[1]}`;
+    diceHide = setTimeout(() => { diceStage.hidden = true; }, 6000);
+  }
+  const diceButton = document.createElement("button");
+  diceButton.type = "button";
+  diceButton.className = "tool tool-dice";
+  diceButton.setAttribute("aria-label", "Roll dice");
+  diceButton.title = "Roll the dice for everyone";
+  diceButton.innerHTML = '<svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01"/></svg>';
+  diceButton.onclick = () => {
+    const values = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+    send("tc.dice", { values });
+    showRoll(values, "You");
+  };
+  find(".board-toolbar").insertBefore(diceButton, find(".tool-gap"));
   const copyPrepared = find("[data-copy-prepared]");
   const saveClass = find("[data-save-class]");
   if (copyPrepared) copyPrepared.onclick = () => {
@@ -535,6 +570,12 @@ export function mountClassroom(host, role) {
               (value.avatar === "" || Object.hasOwn(avatarChoices, value.avatar))) api.onInviteProfile(value);
         });
         receive(current, "tc.board", 2_000_000, edits => board.merge(edits));
+        receive(current, "tc.dice", 128, value => {
+          const values = value?.values;
+          if (Array.isArray(values) && values.length === 2 && values.every(n => Number.isInteger(n) && n >= 1 && n <= 6)) {
+            showRoll(values, otherRole === "teacher" ? "Teacher" : "Student");
+          }
+        });
         receive(current, "tc.sync", 2_000_000, edits => {
           if (edits === null) sync("tc.sync");
           else if (Array.isArray(edits)) {

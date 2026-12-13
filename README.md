@@ -314,3 +314,37 @@ decoded in the browser by `teach/play/codeaudio.js`.
 To run the classroom regression against a local checkout with the live
 classroom service, add `PAGES_ROOT=/path/to/TeacherChris` to the `DEPLOYED=1`
 command. The tests switch to **All tools** automatically.
+
+## Classroom Rewards fork
+
+The room now loads its own copy of Rewards from `rewards/` instead of the main
+Rewards app. It keeps the toolbar, goals, avatars, pets, orbs and Lesson Log,
+but stores data under separate `tcrewards.` keys, ships no classes or students,
+and has cloud sync and the AI summary helper switched off — so the main app's
+other students never appear here. Add each learner with **New 1-on-1 class**.
+If this browser already has 1-on-1 students that the room created in the main
+Rewards app, the award panel offers **Bring them over** once; it copies only
+those classes, with their points, and leaves the main app unchanged. Because
+sync is off, the fork's data lives in this browser: use Rewards' own backup in
+**All tools → Open full Rewards** to move it to another device.
+
+## Board tools, dice and voice
+
+The whiteboard toolbar uses icons (select, pen, colour dot, image, undo,
+delete, save, pan and zoom); each keeps its name for screen readers and
+tooltips. Choosing the pen turns the pointer into a pen in the current ink
+colour. Previous/next whiteboard are arrows on the board itself, with the page
+number on top and a scroll pad in the corner.
+
+The dice button on the toolbar rolls two neon dice for both people at once.
+Students also find **Space Dice** (roll and add) in the play pen.
+
+**🎙** in the header takes voice commands, adapted from Teachers' Chair: "give
+two points to Juwhan", "warning", "next board", "previous board", "pen",
+"select", "undo", "roll the dice", "start the lesson", "copy the invite". Each
+command presses an existing control and answers aloud. In Chrome, the browser's
+speech service processes the audio; nothing is sent by TeacherChris itself.
+
+English Blox in the play pen is served from the EngT repository's `gh-pages`
+branch (https://youngstunners88.github.io/EngT/, built with `npm run build:itch`).
+To update it, rebuild in EngT and push the new `out-itch/` to that branch.

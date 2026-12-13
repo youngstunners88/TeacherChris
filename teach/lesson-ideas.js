@@ -1,4 +1,4 @@
-import { exerciseLimit, safeExerciseLink, warmupLimit } from "./lesson-notes.js?v=20";
+import { exerciseLimit, safeExerciseLink, warmupLimit } from "./lesson-notes.js?v=22";
 
 const prefix = "teacherchris.lessonIdeas.v1:";
 const draftLabels = { warmup: "Warm-up prompt", exercise: "Exercise link" };

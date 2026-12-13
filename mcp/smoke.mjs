@@ -64,8 +64,18 @@ try {
     }
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith("/TeacherChris/")) {
-      if (deployed) return route.continue();
       const path = url.pathname.slice("/TeacherChris/".length);
+      // The room's own Rewards fork gets the upstream demo classes and a synthetic roster.
+      if (path === "rewards/students.js") {
+        const source = deployed ? await (await route.fetch({ url: origin + "/Rewards/students.js" })).text()
+          : await readFile(resolve(rewards, "students.js"), "utf8");
+        return route.fulfill({ contentType: "application/javascript", body: syntheticRoster(source) });
+      }
+      if (path === "rewards/config.js") {
+        const source = deployed ? await (await route.fetch()).text() : await readFile(resolve(teacher, path), "utf8");
+        return route.fulfill({ contentType: "application/javascript", body: source + "\nwindow.REWARDS_CONFIG.classes = null;\n" });
+      }
+      if (deployed) return route.continue();
       return fixture(route, teacher, path.endsWith("/") ? path + "index.html" : path);
     }
     if (url.pathname.startsWith("/Rewards/")) {
@@ -148,7 +158,7 @@ try {
   for (let index = 0; index < 8; index++) await tool("rewards_award_points", { classId, studentId, amount: 5 });
   await page.getByRole("button", { name: /Done with the break/ }).click();
   assert.match(await page.locator("#goal-count").textContent(), /^0 \/ 65/);
-  const reloaded = page.waitForEvent("framenavigated", { predicate: frame => frame.url() === origin + "/Rewards/" });
+  const reloaded = page.waitForEvent("framenavigated", { predicate: frame => frame.url() === origin + "/TeacherChris/rewards/" });
   await page.frameLocator("#rewards").locator("body").evaluate(() => { setTimeout(() => location.reload(), 0); });
   await reloaded;
   await page.waitForFunction(() => {
@@ -192,7 +202,7 @@ try {
   const profileImage = solo.locator("img");
   await profileImage.waitFor();
   const imageUrl = await profileImage.getAttribute("src");
-  assert.match(imageUrl, /\/Rewards\/assets\/images\/avatars\//);
+  assert.match(imageUrl, /\/TeacherChris\/rewards\/assets\/images\/avatars\//);
   await page.waitForFunction(() => document.querySelector("#students img").naturalWidth > 0);
   assert.equal(await fullRewards.locator("#student-grid img.avatar").evaluate(image => image.src), imageUrl);
 

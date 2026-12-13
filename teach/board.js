@@ -97,6 +97,24 @@ function cleanOperation(op) {
   return result.item ? result : null;
 }
 
+const icons = {
+  select: "M5 3l14 8-6.5 1.6L9 19z",
+  pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3M4 20l4-1",
+  image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9.5h.01",
+  undo: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+  save: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  hand: "M7 12V6.5a1.5 1.5 0 0 1 3 0V11M10 10V4.5a1.5 1.5 0 0 1 3 0V10M13 10V6a1.5 1.5 0 0 1 3 0v5M16 11a1.5 1.5 0 0 1 3 0v3a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.8L3.6 14a1.5 1.5 0 0 1 2.5-1.7L7 14",
+  zoomIn: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4M8 11h6M11 8v6",
+  zoomOut: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4M8 11h6",
+  fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  text: "M5 7V4h14v3M12 4v16M9 20h6",
+  card: "M3 6h18v12H3zM7 10h10M7 14h6",
+  left: "M15 5l-7 7 7 7", right: "M9 5l7 7-7 7", up: "M5 15l7-7 7 7", down: "M5 9l7 7 7-7",
+};
+const icon = name => `<svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${icons[name]}"/></svg>`;
+const penCursor = color => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'><path d='M4 20l1-4L16 5l3 3L8 19z' fill='${color}' stroke='white' stroke-width='1.4' stroke-linejoin='round'/><path d='M16 5l3 3 1.5-1.5-3-3z' fill='%23ff3df2'/><circle cx='4.6' cy='19.4' r='1.3' fill='${color}' stroke='white' stroke-width='.8'/></svg>`).replace(/%2523/g, "%23")}") 3 25, crosshair`;
+
 function svgNode(tag, attrs = {}) {
   const node = document.createElementNS(namespace, tag);
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
@@ -139,65 +157,65 @@ function drawItem(item, worksheetSize = 100) {
 }
 
 export function mountBoard(host, send, participantRole, onPage = () => {}) {
+  const teacherBoard = participantRole === "teacher";
   host.innerHTML = `
     <div class="board-controls">
-      <div class="actions" aria-label="Board tools">
-        <button type="button" data-tool="select" aria-pressed="true">Select</button>
-        <button type="button" data-tool="ink" aria-pressed="false">Pen</button>
-        <label>Ink <select data-color aria-label="Ink color">
-          <option value="0">Black</option><option value="1">Blue</option>
-          <option value="2">Red</option><option value="3">Green</option>
-        </select></label>
-        <button type="button" data-image>Add image</button>
+      <div class="actions board-toolbar" aria-label="Board tools">
+        <button type="button" class="tool" data-tool="select" aria-pressed="true" aria-label="Select" title="Select and move">${icon("select")}</button>
+        <button type="button" class="tool" data-tool="ink" aria-pressed="false" aria-label="Pen" title="Pen">${icon("pen")}</button>
+        <select class="ink-select" data-color aria-label="Ink color" title="Ink colour">
+          <option value="0">● Black</option><option value="1">● Blue</option>
+          <option value="2">● Red</option><option value="3">● Green</option>
+        </select>
+        <button type="button" class="tool" data-image aria-label="Add image" title="Add image">${icon("image")}</button>
         <input type="file" data-file accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-        <button type="button" data-undo disabled>Undo my edit</button>
-        <button type="button" data-export>Save board</button>
-      </div>
-      <div class="actions" aria-label="Whiteboard view">
-        <button type="button" data-tool="pan" aria-pressed="false">Pan</button>
-        <button type="button" data-zoom-out>Zoom out</button>
-        <button type="button" data-zoom-fit>Reset view</button>
-        <button type="button" data-zoom-in>Zoom in</button>
+        <button type="button" class="tool" data-undo disabled aria-label="Undo my edit" title="Undo my edit">${icon("undo")}</button>
+        <button type="button" class="tool" data-delete disabled aria-label="Delete selected" title="Delete selected">${icon("trash")}</button>
+        <button type="button" class="tool" data-export aria-label="Save board" title="Save board as SVG">${icon("save")}</button>
+        <span class="tool-gap" aria-hidden="true"></span>
+        <button type="button" class="tool" data-tool="pan" aria-pressed="false" aria-label="Pan" title="Pan">${icon("hand")}</button>
+        <button type="button" class="tool" data-zoom-out aria-label="Zoom out" title="Zoom out">${icon("zoomOut")}</button>
         <output data-zoom>100%</output>
-        <button type="button" data-scroll="left" aria-label="Scroll board left">◀</button>
-        <button type="button" data-scroll="up" aria-label="Scroll board up">▲</button>
-        <button type="button" data-scroll="down" aria-label="Scroll board down">▼</button>
-        <button type="button" data-scroll="right" aria-label="Scroll board right">▶</button>
+        <button type="button" class="tool" data-zoom-in aria-label="Zoom in" title="Zoom in">${icon("zoomIn")}</button>
+        <button type="button" class="tool" data-zoom-fit aria-label="Reset view" title="Reset view">${icon("fit")}</button>
       </div>
       <div class="actions" data-worksheet-controls hidden aria-label="Worksheet controls">
-        ${participantRole === "teacher" ? '<button type="button" data-prev>Previous PDF page</button>' : ""}
+        ${teacherBoard ? '<button type="button" data-prev>Previous PDF page</button>' : ""}
         <output data-page aria-live="polite"></output>
-        ${participantRole === "teacher" ? '<button type="button" data-next>Next PDF page</button><label>Worksheet size <input data-worksheet-size type="range" min="50" max="100" step="5" value="100"></label>' : ""}
+        ${teacherBoard ? '<button type="button" data-next>Next PDF page</button><label>Worksheet size <input data-worksheet-size type="range" min="50" max="100" step="5" value="100"></label>' : ""}
         <span role="status" data-page-status></span>
       </div>
-      <form class="actions">
-        <input aria-label="Board text or card" placeholder="Type a note or teaching card" maxlength="180" required>
-        <button name="add" value="text">Add text</button>
-        <button name="add" value="card">Add to tray</button>
-      </form>
-      <div class="actions">
+      <form class="actions board-text">
+        <input aria-label="Board text or card" placeholder="Type on the board…" maxlength="180" required>
+        <button name="add" value="text" class="tool" aria-label="Add text" title="Add text">${icon("text")}</button>
+        <button name="add" value="card" class="tool" aria-label="Add to tray" title="Add to card tray">${icon("card")}</button>
         <button type="button" data-place disabled>Move selected card</button>
-        <button type="button" data-delete disabled>Delete selected</button>
+      </form>
+    </div>
+    <div class="board-stage">
+      ${teacherBoard ? `<button type="button" class="board-nav board-nav-prev" data-board-prev aria-label="Previous whiteboard" title="Previous whiteboard">${icon("left")}</button>` : ""}
+      <div class="board-viewport" tabindex="0" aria-label="Scrollable whiteboard">
+      <svg class="board-sheet" viewBox="0 0 ${width} ${height}" aria-label="Shared whiteboard">
+        <defs><pattern id="paper-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+          <circle cx="12" cy="12" r="1" fill="#d2dce8"/>
+        </pattern></defs>
+        <rect width="${width}" height="${height}" fill="#f8fbff"/><rect width="${width}" height="${height}" fill="url(#paper-dots)"/>
+        <g data-items></g><g data-preview></g>
+      </svg></div>
+      ${teacherBoard ? `<button type="button" class="board-nav board-nav-next" data-board-next aria-label="Next whiteboard" title="Next whiteboard">${icon("right")}</button>` : ""}
+      <output class="board-page-chip" data-board-page aria-live="polite">Whiteboard 1 of 1</output>
+      <div class="board-scroll" aria-label="Move around the board">
+        <button type="button" data-scroll="left" aria-label="Scroll board left">${icon("left")}</button>
+        <button type="button" data-scroll="up" aria-label="Scroll board up">${icon("up")}</button>
+        <button type="button" data-scroll="down" aria-label="Scroll board down">${icon("down")}</button>
+        <button type="button" data-scroll="right" aria-label="Scroll board right">${icon("right")}</button>
       </div>
     </div>
-    <div class="actions board-pagination" aria-label="Whiteboard pages">
-      ${participantRole === "teacher" ? '<button type="button" data-board-prev>Previous whiteboard</button>' : ""}
-      <output data-board-page aria-live="polite">Whiteboard 1 of 1</output>
-      ${participantRole === "teacher" ? '<button type="button" data-board-next>Next whiteboard</button>' : ""}
-    </div>
-    <div class="board-viewport" tabindex="0" aria-label="Scrollable whiteboard">
-    <svg class="board-sheet" viewBox="0 0 ${width} ${height}" aria-label="Shared whiteboard">
-      <defs><pattern id="paper-dots" width="24" height="24" patternUnits="userSpaceOnUse">
-        <circle cx="12" cy="12" r="1" fill="#d2dce8"/>
-      </pattern></defs>
-      <rect width="${width}" height="${height}" fill="#f8fbff"/><rect width="${width}" height="${height}" fill="url(#paper-dots)"/>
-      <g data-items></g><g data-preview></g>
-    </svg></div>
     <div class="board-tray"><strong>Card tray</strong><div data-tray aria-label="Cards in tray"></div></div>
     <p role="status" data-board-status></p>`;
 
   const find = selector => host.querySelector(selector);
-  const surface = find("svg");
+  const surface = find("svg.board-sheet");
   const layer = find("[data-items]");
   const preview = find("[data-preview]");
   const tray = find("[data-tray]");
@@ -206,6 +224,8 @@ export function mountBoard(host, send, participantRole, onPage = () => {}) {
   const remove = find("[data-delete]");
   const undo = find("[data-undo]");
   const viewport = find(".board-viewport");
+  const colorPicker = find("[data-color]");
+  colorPicker.addEventListener("change", () => updateControls());
   const worksheetControls = find("[data-worksheet-controls]");
   const prev = find("[data-prev]");
   const next = find("[data-next]");
@@ -312,6 +332,10 @@ export function mountBoard(host, send, participantRole, onPage = () => {}) {
       button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
     }
     surface.classList.toggle("board-panning", tool === "pan");
+    // The pointer becomes a pen in the chosen ink colour.
+    const ink = palette[Number(colorPicker.value)] ?? palette[0];
+    colorPicker.style.setProperty("--ink", ink);
+    surface.style.cursor = tool === "ink" ? penCursor(ink) : "";
   }
 
   function render() {
