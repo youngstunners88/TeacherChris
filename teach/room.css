@@ -143,7 +143,24 @@ iframe { display: block; width: 100%; border: 0; }
   font-weight: 700;
   animation: tc-arcade-pop .32s ease-out;
 }
-.arcade-celebration.on-camera { position: absolute; bottom: .25rem; left: .25rem; pointer-events: none; }
+.call-people > .arcade-camera-tile:not(.camera-floating) { position: relative; }
+.arcade-celebration.on-camera {
+  position: absolute;
+  top: 35%;
+  left: .25rem;
+  right: .25rem;
+  text-align: center;
+  pointer-events: none;
+}
 .arcade-celebration img { width: 2.4rem; height: 2.4rem; object-fit: contain; vertical-align: middle; }
 @keyframes tc-arcade-pop { from { transform: translateY(.65rem) scale(.85); } }
 @media (prefers-reduced-motion: reduce) { .arcade-celebration { animation: none; } }
+
+.recording-controls { padding: .5rem 1rem; }
+.recording-controls button { margin: .2rem; }
+.recording-controls video { display: block; max-width: min(100%, 32rem); }
+.recording-controls video[hidden] { display: none; }
+
+.tc-recording :is(#lesson-services, #lesson-notes, #lesson-ideas, #full-rewards, #students, #class-picker, #choose-avatar, #status, #scheduled-lessons, #lesson-launch, #legacy-call, [data-private-arcade]) {
+  display: none;
+}

@@ -180,6 +180,12 @@ export function mountLessonNotes(host, rewards) {
 
   return {
     show,
+    savedCloseout() {
+      if (!context || !draft?.savedAt || draft.dirty) return null;
+      try {
+        return rewards("lessonHistory", context).find(log => log.createdAt === draft.savedAt)?.teacherChris;
+      } catch { return null; }
+    },
     previewIdeaDraft() {
       if (fieldset.disabled || !draft) return null;
       const target = draft;

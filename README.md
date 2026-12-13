@@ -162,3 +162,96 @@ utility classes, regenerate it from the repository root.
 printf '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' |
   npx --yes tailwindcss@3.4.17 --config portfolio.tailwind.cjs --input - --output portfolio.css --minify
 ```
+
+## Run the lesson arcade
+
+Open **Edit lesson template** above the whiteboard to set up Warm-up, Teach and
+model, Student practice, and Challenge. Each slot can use an activity or the
+regular board and materials. The reusable template stays in this browser. A new
+class starts in Greenroom with a copy of that template. Use **Preview activity**
+to check a prompt, accepted answers, and keyboard or tap ordering before class.
+
+Use **Lesson stage** or **Advance** to lead the class. Start with answers closed,
+choose **Open answers** when ready, and use **Reveal answer** to publish the first
+accepted answer. Accepted spelling variants are entered on separate lines.
+Grading normalizes case and whitespace, with an option to ignore punctuation.
+The teacher tab grades and writes a successful activity award through Rewards
+once per stage per lesson. Keep that tab open during class. The teacher can
+check a correct answer in Rewards if an interruption occurs during the award.
+
+**Sound settings** offers two original chiptune packs, volume, mute, an optional
+retry sound, and previews. The student’s answer gesture enables sound. The
+milestone display follows the student’s Rewards total and celebrates each
+crossing of a multiple of ten during the lesson. Students can use the scheduled
+invite’s countdown and quick math without affecting Rewards. Set
+`GREENROOM_ENGT_URL` on Vercel to an approved, playable HTTPS build of EngT to
+offer it in the same greenroom. The itch.io project is currently a draft.
+
+## Configure the optional lesson services
+
+The classroom service uses the teacher’s signed lesson capability and the
+server-side `CLASSROOM_TEACHER_KEY` or existing `CLASSROOM_ACCESS_KEY`. Enter
+the access key in **Lesson services** for the active lesson. The page keeps it
+in memory. Leave optional services unconfigured until synthetic tests pass
+against the account that will host them.
+
+### Recording and replay
+
+LiveKit’s [standard RoomComposite layouts](https://docs.livekit.io/transport/media/ingress-egress/egress/composite-recording/)
+compose call media. A custom Egress template would need its own authenticated
+read-only feed for the board and activity projection. The implemented capture
+uses the visible teacher tab in desktop Chromium and mixes the active
+LiveKit audio tracks. Keep the lesson content in view. Use
+**Request permission** and confirm guardian permission where required. The
+student sees recording status and can stop capture by withdrawing permission.
+A loss or replacement of the student seat stops capture too.
+
+Choose **Record this classroom tab** and share the TeacherChris tab. Review the
+video after stopping. Publish when class ends to start the 24-hour replay
+window, or discard the local preview before leaving. Copy the protected link
+for authorized recipients. Building the reviewed recap after publishing adds
+the link to its draft.
+
+- Create a dedicated private R2 bucket and bind it as `RECORDINGS` using
+  [the Cloudflare Worker bindings](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/).
+  Use `replay/wrangler.example.toml` as the deployment configuration. Disable
+  public bucket access. Keep the Worker’s upload origin aligned with Pages.
+- Configure the same `REPLAY_SIGNING_KEY` as a Worker secret and a Vercel secret.
+  Set `REPLAY_WORKER_URL` to the Worker’s HTTPS origin in Vercel. The Worker
+  checks the lesson grant and expiry for each media retrieval and deletes
+  expired objects on retrieval and through its one-minute scheduled cleanup.
+- This browser capture supports one reviewed WebM per class. Capture stops
+  around 85 MiB so uploads fit within the configured 90 MiB Worker limit.
+
+### Parent recap and drafting
+
+Save the current closeout to Rewards **Lesson Log** before choosing **Build from saved
+Lesson Log**. The recap includes the saved goal, observed independent success,
+next step, and completed activity types from this room. Edit the recap and
+check the explicit send option. **Leave classroom** submits the reviewed recap.
+If delivery is uncertain, retry the same reviewed text within an hour. To leave
+without delivery, clear the send option.
+
+- For synthetic delivery configure `RECAP_MODE=sandbox`, `RECAP_FROM`, and
+  `RECAP_SANDBOX_TO` on Vercel. Configure `RECAP_OUTBOX_URL` to the Worker’s HTTPS
+  origin and a separate `RECAP_SERVICE_KEY` on both services. Store
+  `RESEND_API_KEY` on the Worker. Set up a verified sender with Resend.
+- After the sandbox test, opt in with `RECAP_MODE=verified` and a private
+  `RECAP_VERIFIED_PARENTS` JSON object keyed by Rewards student ID. Each entry
+  requires an `address`, `verified: true`, and `enabled: true`. Verify each
+  address before adding it. The outbox keeps a delivery fingerprint and status
+  per room. It also uses [Resend’s idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys)
+  for ambiguous or concurrent delivery retries.
+- Add the approved provider key and model as Vercel secrets or environment
+  variables. The names are `GROQ_API_KEY` and `GROQ_MODEL`, `GEMINI_API_KEY`
+  and `GEMINI_MODEL`, and `SAMBANOVA_API_KEY` and `SAMBANOVA_MODEL`.
+  The drafting form sends a general teaching topic and the selected draft type.
+  Review draft wording before using it. Live grading and scores continue to
+  use the activity’s configured answers and Rewards.
+- Run `node mcp/replay-smoke.mjs` for in-memory storage, shortened expiry,
+  concurrent email retries against a stub, and provider fallback tests. Set
+  `ARCADE=1 DEPLOYED=1` for the arcade assertions in the published classroom
+  smoke. Set `RECORDING_BROWSER_FIXTURE=1` for the optional local tab-capture
+  test in desktop Chromium. Use an isolated display on Linux, for example
+  `xvfb-run -a -s '-screen 0 1600x1100x24' npm run test:classroom --prefix mcp`.
+  Set `RECORDING_FIXTURE_OUTPUT` to retain the synthetic WebM for inspection.

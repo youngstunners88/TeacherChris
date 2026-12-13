@@ -132,7 +132,7 @@ function unlock() {
   } catch { /* Browser sound is optional. */ }
 }
 function play(settings, correct) {
-  if (!audio || settings.mute || (!correct && !settings.reactions)) return;
+  if (!audio || settings.mute || Number(settings.volume) <= 0 || (!correct && !settings.reactions)) return;
   const pack = packs[settings.pack] || packs.classic;
   pack[correct ? "correct" : "wrong"].forEach((frequency, index) => {
     const start = audio.currentTime + index * .075;
@@ -222,8 +222,10 @@ export function mountArcade(host, { role, send, celebrate }) {
 
   function drawTeacher() {
     if (!teacher) return;
-    tools.replaceChildren(control("button", "Edit lesson template", editTemplate),
-      control("button", "Sound settings", soundSettings));
+    const edit = control("button", "Edit lesson template", editTemplate);
+    const sounds = control("button", "Sound settings", soundSettings);
+    edit.dataset.privateArcade = sounds.dataset.privateArcade = "";
+    tools.replaceChildren(edit, sounds);
     if (!run) {
       activityHost.replaceChildren(control("p", "Set up a reusable lesson, then start a class to share activities."));
       return;
@@ -440,6 +442,7 @@ export function mountArcade(host, { role, send, celebrate }) {
       drawTeacher();
     },
     receive, sync,
+    completedActivities() { return run?.plan.filter(item => run.completed[item.stage]).map(item => item.type) || []; },
     setAward(callback) { award = callback; },
     observeScore(total, avatar) {
       if (!teacher || !run || !Number.isSafeInteger(total) || total < 0) return;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -9,6 +9,12 @@ import { chromium } from "playwright-core";
 const { LIVEKIT_BIN, LIVEKIT_CLIENT, REWARDS_SRC, CHROME_BIN = "/usr/bin/chromium",
   CLASSROOM_SERVICE_URL = "https://teacherchris-classroom.vercel.app" } = process.env;
 const deployed = process.env.DEPLOYED === "1";
+const recordingFixture = !deployed && process.env.RECORDING_BROWSER_FIXTURE === "1";
+const replayOrigin = "https://replay.example.test";
+const signingKey = "replay-fixture-key";
+const accessKey = "services-fixture-key";
+const replayWorker = recordingFixture ? (await import("../replay/worker.mjs")).default : null;
+const bucket = recordingFixture ? (await import("./replay-smoke.mjs")).memoryBucket() : null;
 if (deployed && !CLASSROOM_SERVICE_URL.startsWith("https://")) {
   throw new Error("Use an HTTPS classroom service for the live test.");
 }
@@ -64,14 +70,26 @@ async function healthy(url, options) {
 }
 const browsers = [];
 async function profile(executablePath = CHROME_BIN) {
-  const browser = await chromium.launch({ executablePath, args: [
-    "--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+  const browser = await chromium.launch({ executablePath, headless: !recordingFixture, args: [
+    "--no-sandbox", "--use-fake-device-for-media-stream",
+    ...(!recordingFixture ? ["--use-fake-ui-for-media-stream"] : []),
     "--auto-select-tab-capture-source-by-title=Classroom capture fixture", "--enable-usermedia-screen-capturing",
+    ...(recordingFixture ? ["--auto-accept-this-tab-capture", "--window-size=1440,960"] : []),
   ] });
   browsers.push(browser);
-  const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
+  const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write", "camera", "microphone"] });
   await context.route("https://**/*", async route => {
     const url = new URL(route.request().url());
+    if (recordingFixture && url.origin === replayOrigin) {
+      const data = route.request().postDataBuffer();
+      const headers = await route.request().allHeaders();
+      if (data) headers["content-length"] = String(data.length);
+      const result = await replayWorker.fetch(new Request(url, { method: route.request().method(), headers, body: data ?? undefined }),
+        { RECORDINGS: bucket, CLASSROOM_ORIGIN: origin, REPLAY_SIGNING_KEY: signingKey });
+      if (result.status === 201 && process.env.RECORDING_FIXTURE_OUTPUT) await writeFile(process.env.RECORDING_FIXTURE_OUTPUT, data);
+      return route.fulfill({ status: result.status, headers: Object.fromEntries(result.headers),
+        body: Buffer.from(await result.arrayBuffer()) });
+    }
     if (route.request().url() === sdkURL) {
       if (deployed) return route.continue();
       return route.fulfill({ contentType: "application/javascript",
@@ -114,7 +132,7 @@ async function profile(executablePath = CHROME_BIN) {
   await capture.setContent("<title>Classroom capture fixture</title><h1>Synthetic presentation</h1>");
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
-  return { context, page };
+  return { context, page, capture };
 }
 
 async function displayed(page, text) {
@@ -150,6 +168,7 @@ try {
     launch(process.execPath, [resolve(teacherRoot, "classroom/server.mjs")], {
       ...process.env, CLASSROOM_ORIGIN: origin, PORT: "8845", LIVEKIT_URL: livekitURL,
       LIVEKIT_API_KEY: "devkey", LIVEKIT_API_SECRET: "secret",
+      ...(recordingFixture && { REPLAY_WORKER_URL: replayOrigin, REPLAY_SIGNING_KEY: signingKey, CLASSROOM_TEACHER_KEY: accessKey }),
     });
     await healthy("http://127.0.0.1:7880");
   }
@@ -161,7 +180,7 @@ try {
     method: "OPTIONS", headers: { Origin: "https://example.com", "Access-Control-Request-Method": "POST" },
   });
   assert.equal(foreign.status, 403);
-  const { page: teacher } = await profile();
+  const { page: teacher, capture: teacherCapture } = await profile();
   const ideaTitle = "Synthetic picture prompts";
   const ideaPrompt = "Name three synthetic actions";
   const ideaLink = "https://example.com/synthetic-idea";
@@ -208,6 +227,24 @@ try {
   await portfolio.close();
   console.log("Local portfolio CSS, menu, and lightbox passed.");
   const { page: student } = await profile(process.env.STUDENT_CHROME_BIN);
+  await student.addInitScript(() => {
+    document.addEventListener("load", event => {
+      if (!event.target.src?.includes("/livekit-client@")) return;
+      window.LivekitClient.Room = new Proxy(window.LivekitClient.Room, {
+        construct(target, args, newTarget) {
+          const room = Reflect.construct(target, args, newTarget);
+          const participant = room.localParticipant;
+          const send = participant.sendText;
+          participant.sendText = async function (body, options) {
+            const result = await send.call(this, body, options);
+            if (options?.topic === "tc.arcade") await send.call(this, body, options);
+            return result;
+          };
+          return room;
+        },
+      });
+    }, true);
+  });
   let customRequests = 0;
   student.on("request", request => {
     if (new URL(request.url()).hostname === "classroom.example") customRequests += 1;
@@ -245,8 +282,8 @@ try {
   assert.equal(await worksheet(teacher).count(), 0);
   assert.equal(await teacher.getByText("Private prepared card", { exact: true }).count(), 0);
   await view.evaluate(element => {
-    element.scrollLeft = element.clientWidth * 1.2;
-    element.scrollTop = element.clientHeight * 1.2;
+    element.scrollLeft = element.scrollWidth * .65;
+    element.scrollTop = element.scrollHeight * .65;
   });
   await put(teacher, "Notes in the lower-right workspace");
   const distant = teacher.locator(".board-sheet text").filter({ hasText: "Notes in the lower-right" });
@@ -298,6 +335,18 @@ try {
     assert.equal(await waiting.locator("[data-arcade]").isVisible(), false);
     await waiting.reload();
     await waiting.getByText(/^Class starts in /).waitFor();
+    const soon = await fetch(tokenService + "/classrooms", {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ startsAt: Date.now() + 4_000 }),
+    }).then(response => response.json());
+    const soonInvite = new URL(origin + "/TeacherChris/teach/student.html");
+    soonInvite.hash = new URLSearchParams({ service: tokenService, invite: soon.student });
+    await waiting.goto(soonInvite.href);
+    await waiting.getByText(/^Class starts in /).waitFor();
+    await displayed(waiting, "Call connected.");
+    assert.equal(await waiting.locator("[data-greenroom]").isVisible(), false);
+    assert.equal(await waiting.locator("[data-arcade]").isVisible(), true);
+
   }
   await waiting.close();
   await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
@@ -517,6 +566,65 @@ try {
   await share(student, teacher, "Student");
   console.log("Camera and mic publication and both directions of desktop screen sharing passed.");
 
+  if (recordingFixture) {
+    await teacherCapture.close();
+    const settings = teacher.locator("#lesson-services");
+    await settings.locator("summary").click();
+    await settings.getByLabel("Services access key").fill(accessKey);
+    await settings.getByRole("button", { name: "Check services" }).click();
+    const recording = teacher.locator("[data-recording]");
+    await recording.getByRole("button", { name: "Request permission" }).click();
+    const studentRecording = student.locator("[data-recording]");
+    await studentRecording.getByRole("button", { name: "Decline recording" }).click();
+    await recording.getByText("The student declined or withdrew permission.").waitFor();
+    assert.equal(await recording.getByRole("button", { name: "Record this classroom tab" }).isDisabled(), true);
+    await studentRecording.getByRole("button", { name: "Allow recording" }).click();
+    await recording.getByText(/^Student consent received/).waitFor();
+    await teacher.getByRole("button", { name: "Turn on mic" }).click();
+    await student.getByRole("button", { name: "Turn on camera" }).click();
+    await teacher.bringToFront();
+    const browserWindow = await teacher.context().newCDPSession(teacher);
+    const { windowId } = await browserWindow.send("Browser.getWindowForTarget");
+    await browserWindow.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+    await browserWindow.send("Browser.setWindowBounds", { windowId, bounds: { left: 0, top: 0, width: 1440, height: 960 } });
+    await browserWindow.detach();
+    await teacher.evaluate(() => {
+      document.title = "Classroom capture fixture";
+      document.body.style.zoom = "0.65";
+    });
+    teacher.once("dialog", dialog => dialog.accept());
+    await recording.getByRole("button", { name: "Record this classroom tab" }).click();
+    try { await recording.getByText("Recording this classroom tab and call audio.").waitFor(); }
+    catch (error) { throw Error("Recording status: " + await recording.getByRole("status").textContent(), { cause: error }); }
+    await displayed(student, "Recording is on. Decline to stop it.");
+    await teacher.locator("[data-people]").evaluate(element => element.scrollIntoView({ block: "start" }));
+    await teacher.waitForTimeout(850);
+    await teacher.locator("[data-arcade]").getByLabel("Lesson stage").selectOption("1");
+    await put(teacher, "Synthetic recording board");
+    await displayed(student, "Synthetic recording board");
+    const question = teacher.locator("[data-arcade]").getByText("Which word names a place to borrow books?");
+    await question.evaluate(element => element.scrollIntoView({ block: "start" }));
+    await teacher.waitForTimeout(850);
+    await worksheet(teacher).evaluate(element => {
+      const viewport = element.closest(".board-viewport");
+      viewport.scrollTo(0, 0);
+      window.scrollBy(0, viewport.getBoundingClientRect().top + 28);
+    });
+    await teacher.waitForTimeout(1100);
+    await studentRecording.getByRole("button", { name: "Decline recording" }).click();
+    await recording.getByRole("button", { name: "Publish replay" }).waitFor();
+    await recording.getByRole("button", { name: "Publish replay" }).click();
+    const link = recording.getByRole("link", { name: "Open protected replay" });
+    await link.waitFor();
+    const replay = await student.context().newPage();
+    await replay.goto(await link.getAttribute("href"));
+    await replay.locator("video").waitFor();
+    await replay.waitForFunction(() => document.querySelector("video").videoWidth > 0);
+    await replay.close();
+    await teacher.evaluate(() => { document.body.style.zoom = ""; });
+    console.log("Recording consent, current-tab capture, withdrawal, protected upload, and student playback passed with an R2 fixture.");
+  }
+
   await teacher.getByRole("button", { name: "+5", exact: true }).click();
   await displayed(student, "5 / 10 points · Round 1");
   await teacher.getByRole("button", { name: "+5", exact: true }).click();
@@ -530,23 +638,46 @@ try {
     await teacherArcade.getByRole("button", { name: "Edit lesson template" }).click();
     await teacher.getByLabel("Preview stage").selectOption("1");
     await teacher.getByRole("button", { name: "Preview activity" }).click();
-    await teacher.getByRole("button", { name: "Library", exact: true }).click();
-    await teacher.getByText("Preview: correct.").waitFor();
-    await teacher.getByRole("dialog", { name: "" }).filter({ hasText: "Reusable lesson template" })
-      .getByRole("button", { name: "Close", exact: true }).click();
+    const preview = teacher.getByRole("dialog").filter({ hasText: "Reusable lesson template" });
+    await preview.getByRole("button", { name: "Library", exact: true }).click();
+    await preview.getByText("Preview: correct.").waitFor();
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
     const select = async stage => {
       await teacherArcade.getByLabel("Lesson stage").selectOption(stage);
       await teacherArcade.getByRole("button", { name: "Open answers" }).click();
     };
     await select("1");
-    await studentArcade.getByRole("button", { name: "Bakery", exact: true }).click();
+    const wrong = studentArcade.getByRole("button", { name: "Bakery", exact: true });
+    await wrong.click({ trial: true });
+    const position = await wrong.boundingBox();
+    const touch = await student.context().newCDPSession(student);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart",
+      touchPoints: [{ x: position.x + position.width / 2, y: position.y + position.height / 2 }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch.detach();
     await displayed(student, "Try again. You can change your answer.");
+    await studentArcade.getByRole("button", { name: "Library", exact: true }).click({ trial: true });
     await studentArcade.getByRole("button", { name: "Library", exact: true }).press("Enter");
     await displayed(student, "Correct! +3 Rewards points.");
-    assert.ok(ideaTraffic.filter(({ topic }) => topic === "tc.arcade").every(({ body }) => !body.includes('"keys"')));
+    const traffic = ideaTraffic.filter(({ topic }) => topic === "tc.arcade");
+    assert.ok(traffic.length && traffic.every(({ body }) => !body.includes('"keys"')));
+    const emptyClass = await fetch(tokenService + "/classrooms", {
+      method: "POST", headers: { Origin: origin },
+    }).then(response => response.json());
+    const emptyInvite = new URL(origin + "/TeacherChris/teach/student.html");
+    emptyInvite.hash = new URLSearchParams({ service: tokenService, invite: emptyClass.student });
+    const otherClass = await student.context().newPage();
+    await otherClass.goto(emptyInvite.href);
+    await displayed(otherClass, "Call connected.");
+    await displayed(otherClass, "Waiting for your teacher to start an activity.");
+    assert.equal(await otherClass.getByText("Late join sample", { exact: true }).count(), 0);
+    assert.equal(await otherClass.getByText("Which word names a place to borrow books?", { exact: true }).count(), 0);
+    await otherClass.close();
     await select("3");
     for (const word of ["read", "I", "every", "day."]) {
-      await studentArcade.getByRole("button", { name: word, exact: true }).press("Enter");
+      const button = studentArcade.getByRole("button", { name: word, exact: true });
+      await button.click({ trial: true });
+      await button.press("Enter");
     }
     await studentArcade.getByRole("button", { name: "I", exact: true }).press("ArrowLeft");
     await studentArcade.getByRole("button", { name: "Check answer" }).press("Enter");
@@ -560,6 +691,7 @@ try {
     await teacherArcade.getByRole("button", { name: "Reveal answer" }).click();
     await displayed(student, "Answer: library");
     await displayed(student, "11 / 65 points · Round 2");
+    console.log("Activities, touch, keyboard ordering, duplicate attempts, key privacy, and Rewards milestones passed.");
   }
   await student.reload();
   await displayed(student, "Call connected.");
@@ -638,6 +770,24 @@ try {
   assert.equal(await draftPrompt.inputValue(), "Name three actions");
   await teacher.getByRole("button", { name: "Save closeout" }).click();
   await displayed(teacher, "Closeout saved to Rewards Lesson Log.");
+  if (!deployed || process.env.LESSON_SERVICES === "1") {
+    const services = teacher.locator("#lesson-services");
+    if (!await services.getByLabel("Reviewed recap").isVisible()) await services.locator("summary").click();
+    await services.getByRole("button", { name: "Build from saved Lesson Log" }).click();
+    const recap = services.getByLabel("Reviewed recap");
+    const reviewed = await recap.inputValue();
+    assert.match(reviewed, /describe two pictures/);
+    assert.match(reviewed, /Described one picture/);
+    assert.match(reviewed, /Describe a new picture/);
+    assert.match(reviewed, /Multiple choice, Unscramble, Spelling/);
+    const approval = services.getByRole("checkbox");
+    await approval.check();
+    await recap.fill(reviewed + "\nKeep practicing.");
+    assert.equal(await approval.isChecked(), false);
+    await services.getByLabel("Teaching topic").fill("Naming places");
+    await services.getByRole("button", { name: "Suggest retry" }).click();
+    await services.getByText("Draft source · Local template").waitFor();
+  }
   await teacher.getByRole("button", { name: "Draft parent recap" }).click();
   await teacher.getByLabel("Review and edit parent recap").fill("Reviewed synthetic recap");
   await teacher.getByRole("button", { name: "Copy reviewed recap" }).click();

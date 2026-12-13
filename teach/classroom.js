@@ -1,3 +1,4 @@
+import { mountRecording } from "./recording.js";
 import { mountGreenroom } from "./greenroom.js";
 import { mountArcade } from "./arcade.js";
 import { mountBoard } from "./board.js?v=12";
@@ -120,6 +121,7 @@ export function mountClassroom(host, role) {
       <p data-share-status role="status"></p>
       <div class="presentation" data-presentation hidden></div>
       <div class="call-people" data-people></div>
+      <div class="recording-controls" data-recording hidden></div>
     </section>
     <section data-greenroom hidden></section>
     <section class="classroom-board" aria-label="Whiteboard">
@@ -177,6 +179,7 @@ export function mountClassroom(host, role) {
     badge.className = cameraTile ? "arcade-celebration on-camera" : "arcade-celebration";
     badge.setAttribute("role", "status");
     badge.textContent = `😎 👑 ${event.first * 10} Rewards points!`;
+    if (cameraTile) cameraTile.classList.add("arcade-camera-tile");
     if (!cameraTile && typeof event.avatar === "string") {
       try {
         const url = new URL(event.avatar);
@@ -195,6 +198,17 @@ export function mountClassroom(host, role) {
 
   const arcade = mountArcade(find("[data-arcade]"), {
     role, celebrate, send: (value, topic = "tc.arcade") => send(topic, value),
+  });
+
+  const recording = mountRecording(find("[data-recording]"), {
+    role, send: value => send("tc.recording", value),
+    authorize: () => api.authorizeRecording(),
+    publish: blob => api.publishRecording(blob),
+    callAudio: () => [
+      ...[...media.values()].filter(entry => entry.track.kind === "audio").map(entry => entry.track.mediaStreamTrack),
+      ...[...(room?.localParticipant.audioTrackPublications.values() || [])]
+        .filter(publication => !publication.isMuted).map(publication => publication.track?.mediaStreamTrack),
+    ],
   });
 
   function send(topic, body) {
@@ -231,6 +245,7 @@ export function mountClassroom(host, role) {
     send(topic, board.snapshot());
     if (role === "teacher") send("tc.goal", goal ?? null);
     arcade.sync();
+    recording.sync();
   }
 
   function requestSnapshot() {
@@ -258,6 +273,7 @@ export function mountClassroom(host, role) {
     // Refresh the tiny read-only projection while Rewards is connected.
     if (role === "teacher") send("tc.goal", goal ?? null);
     arcade.sync();
+    recording.sync();
   }, 5000);
 
   function controls() {
@@ -373,6 +389,9 @@ export function mountClassroom(host, role) {
     message,
     onGoal: () => {},
     arcade,
+    recording,
+    authorizeRecording: () => false,
+    publishRecording: async () => { throw new Error("Replay storage is unavailable."); },
     onRoom: () => {},
     prepare() {
       find("[data-call]").hidden = true;
@@ -440,13 +459,18 @@ export function mountClassroom(host, role) {
         current.on(RoomEvent.TrackMuted, pub => showCamera(pub, false));
         current.on(RoomEvent.TrackUnmuted, pub => showCamera(pub, true));
         current.on(RoomEvent.AudioPlaybackStatusChanged, () => { audio.hidden = current.canPlaybackAudio; });
-        current.on(RoomEvent.ParticipantConnected, syncPeer);
+        current.on(RoomEvent.ParticipantConnected, () => {
+          recording.disconnected();
+          syncPeer();
+        });
         current.on(RoomEvent.ParticipantDisconnected, () => {
+          recording.disconnected();
           if (role === "student") api.onGoal(null);
         });
         const reconnecting = () => {
           if (room !== current || !connected) return;
           connected = false;
+          recording.disconnected();
           controls();
           message("Call dropped. Reconnecting… Board edits stay in this browser.");
           if (role === "student") api.onGoal(null);
@@ -464,6 +488,7 @@ export function mountClassroom(host, role) {
           if (room !== current) return;
           connected = false;
           room = undefined;
+          recording.disconnected();
           clearMedia();
           controls();
           if (role === "student") api.onGoal(null);
@@ -472,6 +497,7 @@ export function mountClassroom(host, role) {
             ? "This classroom seat opened on another device."
             : "Call disconnected. Rejoin to continue.");
         });
+        receive(current, "tc.recording", 512, recording.receive);
         receive(current, "tc.arcade", 12000, arcade.receive);
         if (role === "student") receive(current, "tc.celebration", 1024, celebrate);
         receive(current, "tc.board", 2_000_000, edits => board.merge(edits));
@@ -529,6 +555,7 @@ export function mountClassroom(host, role) {
         boardSection.hidden = true;
         board.close();
         arcade.close();
+        recording.close();
         clearTimeout(celebrationTimer);
         celebrationTimer = undefined;
         celebrationQueue = [];

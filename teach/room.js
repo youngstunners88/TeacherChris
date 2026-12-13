@@ -1,5 +1,6 @@
-import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=13";
-import { mountLessonNotes } from "./lesson-notes.js?v=9";
+import { mountLessonServices } from "./lesson-services.js";
+import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=14";
+import { mountLessonNotes } from "./lesson-notes.js?v=14";
 import { mountLessonIdeas } from "./lesson-ideas.js?v=9";
 import { mountLessonMaterials } from "./lesson-materials.js?v=12";
 
@@ -60,6 +61,12 @@ let activeLesson = readSession("tc-teacher-session", item => typeof item.room ==
   typeof item.classId === "string" && typeof item.studentId === "string" &&
   isInvite(item.teacher) && isInvite(item.student));
 let starting = false;
+const serviceHost = find("#lesson-services");
+const services = mountLessonServices(serviceHost, {
+  session: () => activeLesson, notes, arcade: classroom.arcade, recording: classroom.recording,
+});
+classroom.authorizeRecording = services.authorized;
+classroom.publishRecording = services.storeReplay;
 
 function readSession(key, valid) {
   try {
@@ -103,6 +110,7 @@ function updateClassroom() {
   scheduleButton.disabled = starting || !selected;
   copyClassroom.hidden = !activeLesson;
   endLesson.hidden = !activeLesson;
+  serviceHost.hidden = !activeLesson;
   classPicker.disabled = !current || Boolean(activeLesson);
   newSolo.disabled = !current || Boolean(activeLesson);
   goalSettings.disabled = !current;
@@ -275,7 +283,17 @@ scheduleForm.onsubmit = async event => {
 };
 renderScheduled();
 
-endLesson.onclick = () => {
+endLesson.onclick = async () => {
+  if (!classroom.recording.canClose()) {
+    lessonStatus.textContent = "Stop and publish or discard the recording before leaving.";
+    return;
+  }
+  const currentLesson = activeLesson;
+  endLesson.disabled = true;
+  const proceed = await services.sendAfterClass();
+  endLesson.disabled = false;
+  if (!proceed || currentLesson !== activeLesson) return;
+  services.reset();
   notes.finish();
   activeLesson = null;
   storeSession("tc-teacher-session", null);

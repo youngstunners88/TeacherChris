@@ -1,0 +1,13 @@
+name = "teacherchris-replay"
+main = "worker.mjs"
+compatibility_date = "2026-12-13"
+
+[vars]
+CLASSROOM_ORIGIN = "https://youngstunners88.github.io"
+
+[[r2_buckets]]
+binding = "RECORDINGS"
+bucket_name = "teacherchris-private-replays"
+
+[triggers]
+crons = ["* * * * *"]
