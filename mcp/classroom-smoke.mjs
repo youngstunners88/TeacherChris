@@ -217,6 +217,8 @@ try {
   assert.equal(customRequests, 0);
   assert.ok(!student.url().includes("#"));
   await teacher.goto(origin + "/TeacherChris/teach/");
+  await teacher.getByText(/Start lesson to open the shared whiteboard/).waitFor();
+  assert.equal(await teacher.getByRole("button", { name: "Start a call", exact: true }).isVisible(), false);
   await teacher.getByRole("button", { name: "New 1-on-1 class" }).click();
   await teacher.getByLabel("Student name").fill("Synthetic Sky");
   await teacher.getByRole("button", { name: "Create class" }).click();
@@ -232,6 +234,8 @@ try {
   await teacher.getByRole("button", { name: "Save setup" }).click();
   await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
   await displayed(teacher, "Call connected.");
+  await teacher.getByRole("region", { name: "Whiteboard" }).waitFor();
+  await teacher.getByText("Card tray", { exact: true }).waitFor();
   await ideasPanel.locator("summary").click();
   await ideasPanel.getByLabel("Idea title").fill(ideaTitle);
   await ideasPanel.getByLabel("Teaching prompt").fill("Name three actions");
@@ -428,6 +432,7 @@ try {
   await ideaPreview.getByRole("button", { name: "Apply to draft" }).click();
   assert.equal(await draftPrompt.inputValue(), ideaPrompt);
   assert.equal(await draftLink.inputValue(), ideaLink);
+  assert.equal(await teacher.getByRole("link", { name: "Open current exercise" }).getAttribute("href"), ideaLink);
   assert.equal(await teacher.getByLabel("Try next").inputValue(), "Add a sentence");
   assert.deepEqual(await ideasStorage(teacher), originalIdeas);
   await teacher.getByRole("button", { name: "Save closeout" }).click();

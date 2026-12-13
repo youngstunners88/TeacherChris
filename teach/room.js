@@ -1,6 +1,6 @@
 import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=7";
-import { mountLessonNotes } from "./lesson-notes.js?v=8";
-import { mountLessonIdeas } from "./lesson-ideas.js?v=8";
+import { mountLessonNotes } from "./lesson-notes.js?v=9";
+import { mountLessonIdeas } from "./lesson-ideas.js?v=9";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
@@ -33,6 +33,7 @@ mountLessonIdeas(find("#lesson-ideas-content"), notes.previewIdeaDraft);
 const setup = find("#classroom-setup");
 const setupForm = find("#classroom-setup-form");
 const startLesson = find("#start-lesson");
+const launchHelp = find("#lesson-launch-help");
 const copyClassroom = find("#copy-classroom");
 const endLesson = find("#end-lesson");
 const lessonStatus = find("#lesson-status");
@@ -80,6 +81,7 @@ function selection() {
 function updateClassroom() {
   const selected = selection();
   startLesson.hidden = Boolean(activeLesson);
+  launchHelp.hidden = Boolean(activeLesson);
   startLesson.disabled = starting || !selected;
   copyClassroom.hidden = !activeLesson;
   endLesson.hidden = !activeLesson;
@@ -114,7 +116,7 @@ setupForm.onsubmit = event => {
     storeSession("tc-setup", classroomConfig);
     setupForm.reset();
     setup.close();
-    lessonStatus.textContent = "Classroom setup saved for this tab.";
+    lessonStatus.textContent = "Setup saved for this tab. Choose Start lesson to open the classroom.";
   } catch (error) { find("#setup-error").textContent = error.message; }
 };
 

@@ -52,6 +52,7 @@ iframe { display: block; width: 100%; border: 0; }
 
 .lesson-main, #classroom { display: grid; gap: .8rem; min-width: 0; }
 #lesson-launch, .classroom-call, #legacy-call .call { min-height: auto; }
+#lesson-launch-help { margin: 0; padding: 0 1rem .9rem; }
 #legacy-call .call { border: 0; }
 #start-lesson { background: var(--accent); color: #10231e; }
 #goal-settings { margin-top: .55rem; }

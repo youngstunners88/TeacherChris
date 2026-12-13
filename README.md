@@ -6,11 +6,11 @@ For repository boundaries and the next Teachers’ Chair integration, see [AGENT
 
 ## Run a shared lesson
 
-1. Select a Rewards class and student, then click **Start lesson** and **Copy student invite**. The first use opens **Classroom setup** for the teacher's service URL and access key. Keep the invite within the lesson.
+1. Select a Rewards class and student, then click **Start lesson**. Once connected, the whiteboard, tools, and card tray appear. Use **Copy student invite** to invite the student. The first use opens **Classroom setup** for the teacher's service URL and access key. Keep the invite within the lesson.
 2. The student opens the link in their browser. Both participants can turn on their mic or camera, share or stop sharing a screen, and work on the same board. A presenter can hand over by stopping their share and asking the other participant to start. If screen capture is unavailable, either person can add a picture to the board.
 3. Pick **Pen** for handwriting, type a note, or add a teaching card to the tray. Drag a card onto the board and back, or use the selected-card button. Select and drag board items to move them. **Undo my edit** applies only to your edits that the other participant has not overwritten. **Save board** downloads an SVG of the visible board.
 4. Award **+1**, **+2**, **+3**, **+5**, or **Warning** in the teacher toolbar. A one-student Rewards class automatically selects that student and supplies their read-only dance-break meter. **Goal settings** opens Rewards' own settings. For a group roster, no individual dance-break meter is published.
-5. Open **Lesson goal & closeout**. Write the observable goal and fill the three short observations before saving. Optionally add the exercise and warm-up. Review and edit the parent recap before copying it. Start the next lesson to see the last closeout and mark how the student performed the follow-up task.
+5. Open **Lesson goal & closeout**. Add your exercise URL or apply one from **Lesson ideas**, then use **Open current exercise**. To show the material to a student, share your screen or add an image to the whiteboard. Write the goal and observations before saving. Start the next lesson to see the previous closeout and record the follow-up.
 
 **LiveKit Meet fallback** continues to offer the previous video-only invite. Use **Open call in a separate tab** if the browser blocks the embedded camera or microphone. The teacher can still use Rewards and the lesson notes with the fallback.
 

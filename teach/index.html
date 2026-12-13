@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Teaching room · Teacher Chris</title>
-  <link rel="stylesheet" href="./room.css?v=5">
-  <script type="module" src="./teacher-entry.js?v=8"></script>
+  <link rel="stylesheet" href="./room.css?v=6">
+  <script type="module" src="./teacher-entry.js?v=9"></script>
 </head>
 <body>
   <header>
@@ -44,17 +44,18 @@
     <div class="lesson-main">
     <section class="call" id="lesson-launch" aria-label="Start lesson">
       <div class="call-bar">
-        <button id="start-lesson" type="button" disabled>Start lesson</button>
+        <button id="start-lesson" type="button" aria-describedby="lesson-launch-help" disabled>Start lesson</button>
         <button id="copy-classroom" type="button" hidden>Copy student invite</button>
         <button id="end-lesson" type="button" hidden>Leave classroom</button>
         <button id="setup-classroom" type="button">Classroom setup</button>
         <span id="lesson-status" role="status"></span>
         <p id="lesson-meter" hidden></p>
       </div>
+      <p id="lesson-launch-help">Select a Rewards student, then choose Start lesson to open the shared whiteboard, teaching tools, and card tray.</p>
     </section>
     <div id="classroom" hidden></div>
-    <details id="legacy-call" open>
-      <summary>LiveKit Meet fallback</summary>
+    <details id="legacy-call">
+      <summary>Video-only fallback (LiveKit Meet)</summary>
       <section class="call" aria-label="LiveKit call">
       <div class="call-bar">
         <strong>LiveKit Meet</strong>

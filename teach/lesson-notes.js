@@ -24,6 +24,7 @@ export function mountLessonNotes(host, rewards) {
         <label>Still needed a prompt <input name="prompted" maxlength="220" required></label>
         <label>Try next <input name="next" maxlength="220" required></label>
         <label>Exercise link <input name="exercise" type="url" maxlength="${exerciseLimit}"></label>
+        <a data-draft-exercise target="_blank" rel="noopener noreferrer" hidden>Open current exercise</a>
         <label>Warm-up prompt <input name="warmup" maxlength="${warmupLimit}"></label>
         <div class="actions">
           <button type="submit">Save closeout</button>
@@ -43,9 +44,17 @@ export function mountLessonNotes(host, rewards) {
   const review = host.querySelector("[data-review]");
   const status = host.querySelector("[data-status]");
   const repeat = previous.querySelector("select");
+  const draftExercise = host.querySelector("[data-draft-exercise]");
   let context, draft, last;
   const fields = ["goal", "independent", "prompted", "next", "exercise", "warmup"];
   const read = () => Object.fromEntries(fields.map(name => [name, form.elements[name].value.trim()]));
+
+  function showDraftExercise() {
+    const url = !fieldset.disabled && safeExerciseLink(form.elements.exercise.value.trim());
+    draftExercise.hidden = !url;
+    if (url) draftExercise.href = url;
+    else draftExercise.removeAttribute("href");
+  }
 
   function emptyDraft() {
     return { startedAt: Date.now(), fields: {} };
@@ -81,6 +90,7 @@ export function mountLessonNotes(host, rewards) {
     fieldset.disabled = !context;
     previous.hidden = true;
     if (!context) {
+      showDraftExercise();
       status.textContent = "Select a student to open their lesson notes.";
       return;
     }
@@ -108,10 +118,12 @@ export function mountLessonNotes(host, rewards) {
       status.textContent = "Rewards Lesson Log is unavailable.";
       fieldset.disabled = true;
     }
+    showDraftExercise();
   }
 
   function editDraft() {
     if (!draft || !context) return;
+    showDraftExercise();
     draft.dirty = true;
     draft.ended = false;
     persist();

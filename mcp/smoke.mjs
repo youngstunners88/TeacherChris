@@ -83,6 +83,7 @@ try {
   const page = context.pages()[0];
   await page.goto(`${origin}/TeacherChris/teach/`);
   await page.locator("#students button").first().waitFor();
+  await page.locator("#legacy-call summary").click();
   await page.getByRole("button", { name: "Start a call" }).click();
   await page.frameLocator("#meet").getByText("Call fixture").waitFor();
   const invite = await page.locator("#meet-link").getAttribute("href");
