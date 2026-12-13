@@ -55,6 +55,8 @@ try {
   const port = await portFromProfile();
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const context = browser.contexts()[0];
+  // Cover every control: open the teacher's "All tools" view.
+  await context.addInitScript(() => { try { localStorage.setItem("tc.ui.full", "1"); } catch { /* Opaque origins. */ } });
   await context.route("https://**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin === "https://meet.livekit.io") {

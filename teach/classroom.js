@@ -1,8 +1,8 @@
-import { mountRecording } from "./recording.js?v=18";
-import { avatarChoices, mountGreenroom, mountInviteProfile } from "./greenroom.js?v=18";
-import { mountArcade } from "./arcade.js?v=18";
-import { mountBoard } from "./board.js?v=18";
-import { adjustableCamera } from "./classroom-tiles.js?v=18";
+import { mountRecording } from "./recording.js?v=20";
+import { avatarChoices, mountGreenroom, mountInviteProfile } from "./greenroom.js?v=20";
+import { mountArcade } from "./arcade.js?v=20";
+import { mountBoard } from "./board.js?v=20";
+import { adjustableCamera } from "./classroom-tiles.js?v=20";
 
 export const productionService = "https://teacherchris-classroom.vercel.app";
 const loopback = hostname => hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
@@ -290,7 +290,17 @@ export function mountClassroom(host, role) {
     recording.sync();
   }, 5000);
 
+  let peerPresent = false;
+  function presence() {
+    const present = Boolean(connected && room?.remoteParticipants.has(otherRole));
+    if (present !== peerPresent) {
+      peerPresent = present;
+      api.onPresence(present);
+    }
+  }
+
   function controls() {
+    presence();
     const local = room?.localParticipant;
     microphone.disabled = !connected;
     camera.disabled = !connected;
@@ -409,6 +419,8 @@ export function mountClassroom(host, role) {
     onRoom: () => {},
     onPreparedSelection: () => {},
     onInviteProfile: () => {},
+    onPresence: () => {},
+    get peerPresent() { return peerPresent; },
     prepare() {
       find("[data-call]").hidden = true;
       boardSection.hidden = false;
@@ -477,10 +489,12 @@ export function mountClassroom(host, role) {
         current.on(RoomEvent.AudioPlaybackStatusChanged, () => { audio.hidden = current.canPlaybackAudio; });
         current.on(RoomEvent.ParticipantConnected, () => {
           recording.disconnected();
+          presence();
           syncPeer();
         });
         current.on(RoomEvent.ParticipantDisconnected, () => {
           recording.disconnected();
+          presence();
           if (role === "student") api.onGoal(null);
         });
         const reconnecting = () => {

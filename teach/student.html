@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js; connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js; connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Classroom · Teacher Chris</title>
-  <link rel="stylesheet" href="./room.css?v=18">
-  <script type="module" src="./student.js?v=18"></script>
+  <link rel="stylesheet" href="./room.css?v=21">
+  <script type="module" src="./student.js?v=20"></script>
 </head>
 <body>
   <header class="hud-header">
@@ -26,6 +26,7 @@
         <p></p>
         <button type="button">Join classroom</button>
       </section>
+      <section id="playpen"></section>
       <div id="classroom"></div>
     </div>
     <aside aria-label="Dance break">

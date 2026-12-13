@@ -29,7 +29,7 @@ const sdkURL = "https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-
 const syntheticRoster = source => source.replace(/(name:\s*")[^"]+(")/g, '$1Synthetic Learner$2');
 const disableSync = source => source + "\nwindow.REWARDS_CONFIG.sync.enabled = false;\n";
 const teacherRoot = fileURLToPath(new URL("..", import.meta.url));
-const types = { ".html": "text/html", ".js": "application/javascript", ".mjs": "application/javascript", ".css": "text/css",
+const types = { ".html": "text/html", ".json": "application/json", ".js": "application/javascript", ".mjs": "application/javascript", ".css": "text/css",
   ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml" };
 let rewardsRequests = 0;
 const server = createServer(async (request, response) => {
@@ -79,6 +79,8 @@ async function profile(executablePath = CHROME_BIN, touch = false) {
   ] });
   browsers.push(browser);
   const context = await browser.newContext({ hasTouch: touch, permissions: ["clipboard-read", "clipboard-write", "camera", "microphone"] });
+  // The regression covers every control, so open the teacher's "All tools" view.
+  await context.addInitScript(() => { try { localStorage.setItem("tc.ui.full", "1"); } catch { /* Opaque origins. */ } });
   await context.route("https://**/*", async route => {
     const url = new URL(route.request().url());
     if (recordingFixture && url.origin === replayOrigin) {
@@ -97,6 +99,14 @@ async function profile(executablePath = CHROME_BIN, touch = false) {
         headers: { "access-control-allow-origin": "*" }, body: await readFile(LIVEKIT_CLIENT) });
     }
     if (!deployed) return route.abort();
+    // PAGES_ROOT tests a local checkout against the live classroom service before publishing.
+    if (process.env.PAGES_ROOT && url.origin === origin && url.pathname.startsWith("/TeacherChris/")) {
+      const file = resolve(process.env.PAGES_ROOT, url.pathname.slice("/TeacherChris/".length) || "index.html");
+      const target = file.endsWith("/") || !extname(file) ? resolve(file, "index.html") : file;
+      try {
+        return route.fulfill({ contentType: types[extname(target)] || "application/octet-stream", body: await readFile(target) });
+      } catch { return route.fulfill({ status: 404, body: "" }); }
+    }
     if (url.origin === origin && url.pathname.startsWith("/Rewards/")) {
       rewardsRequests += 1;
       const transform = { "/Rewards/config.js": disableSync, "/Rewards/students.js": syntheticRoster }[url.pathname];

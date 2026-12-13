@@ -1,9 +1,9 @@
-import { avatarChoices } from "./greenroom.js?v=18";
-import { mountLessonServices } from "./lesson-services.js?v=18";
-import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=18";
-import { mountLessonNotes } from "./lesson-notes.js?v=18";
-import { mountLessonIdeas } from "./lesson-ideas.js?v=18";
-import { mountLessonMaterials } from "./lesson-materials.js?v=18";
+import { avatarChoices } from "./greenroom.js?v=20";
+import { mountLessonServices } from "./lesson-services.js?v=20";
+import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=20";
+import { mountLessonNotes } from "./lesson-notes.js?v=20";
+import { mountLessonIdeas } from "./lesson-ideas.js?v=20";
+import { mountLessonMaterials } from "./lesson-materials.js?v=20";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
@@ -101,8 +101,22 @@ function selection() {
   return current && selectedId ? { classId: current.classId, studentId: selectedId } : undefined;
 }
 
+const toolsToggle = find("#tools-toggle");
+document.documentElement.classList.add("tc-teacher");
+function showAllTools(full) {
+  document.documentElement.classList.toggle("tc-full", full);
+  toolsToggle.setAttribute("aria-pressed", String(full));
+  toolsToggle.textContent = full ? "✨ Simple view" : "🧰 All tools";
+  try { localStorage.setItem("tc.ui.full", full ? "1" : "0"); } catch { /* The view resets on refresh. */ }
+}
+let fullTools = false;
+try { fullTools = localStorage.getItem("tc.ui.full") === "1"; } catch { /* Simple view by default. */ }
+showAllTools(fullTools);
+toolsToggle.onclick = () => showAllTools(!document.documentElement.classList.contains("tc-full"));
+
 function updateClassroom() {
   const selected = selection();
+  document.documentElement.dataset.step = activeLesson ? "3" : selected ? "2" : "1";
   startLesson.hidden = Boolean(activeLesson);
   launchHelp.hidden = Boolean(activeLesson);
   startLesson.disabled = starting || !selected;

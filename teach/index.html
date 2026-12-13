@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Teaching room · Teacher Chris</title>
-  <link rel="stylesheet" href="./room.css?v=18">
-  <script type="module" src="./teacher-entry.js?v=18"></script>
+  <link rel="stylesheet" href="./room.css?v=21">
+  <script type="module" src="./teacher-entry.js?v=20"></script>
 </head>
 <body>
   <header class="hud-header">
@@ -22,8 +22,14 @@
     <div class="class-controls">
       <label>Rewards class <select id="class-picker" disabled></select></label>
       <button id="new-solo" type="button" disabled>New 1-on-1 class</button>
+      <button id="tools-toggle" type="button" aria-pressed="false" title="Show every classroom control">🧰 All tools</button>
     </div>
   </header>
+  <ol class="mission-steps" aria-label="Lesson steps">
+    <li data-step="1"><span>1</span> Pick your student</li>
+    <li data-step="2"><span>2</span> Start the lesson &amp; send the invite</li>
+    <li data-step="3"><span>3</span> Teach, draw &amp; award points</li>
+  </ol>
   <dialog id="solo-dialog" aria-labelledby="solo-title">
     <form id="solo-form">
       <h2 id="solo-title">New 1-on-1 class</h2>

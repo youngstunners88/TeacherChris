@@ -289,3 +289,28 @@ backdrop and keeps every control. The bundled [three.js](https://threejs.org/)
 (`teach/vendor/`). The hologram geometry (`teach/vendor/hud/command-station.json`)
 was modeled with sculta-3d and converted to wireframe edges. Its source script
 is kept outside this repository.
+
+## Simple view, mission steps and the student play pen
+
+The teaching room opens in a **simple view**: three lit steps (pick your
+student → start the lesson and send the invite → teach, draw and award) and
+only the controls a lesson needs. **🧰 All tools** in the header shows every
+control (1-on-1 classes, goal settings, avatars, lesson ideas, the full
+Rewards panel, board zoom, save and the card tray); the choice is remembered
+in this browser.
+
+Students get a **play pen** above the classroom until the teacher joins, and
+again if the teacher leaves: **Number Blaster** (adding, taking away, times
+tables), **Make Ten** (number bonds to 10 or 20) and **English Blox** (EngT).
+When the teacher arrives, a banner and sound announce it and the games fold
+away. Stars stay in the student's browser and never touch Rewards. English
+Blox loads from `/EngT/` on this site (the EngT repository's GitHub Pages);
+until that is published, the tile says the game is getting ready.
+
+The play-pen rocket and sounds are Qwen-SVG-style code: an animated SVG
+(`teach/play/rocket.svg`) and CodeAudio MDCT sound files (`teach/play/sfx/`)
+decoded in the browser by `teach/play/codeaudio.js`.
+
+To run the classroom regression against a local checkout with the live
+classroom service, add `PAGES_ROOT=/path/to/TeacherChris` to the `DEPLOYED=1`
+command. The tests switch to **All tools** automatically.
