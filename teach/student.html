@@ -10,7 +10,16 @@
   <script type="module" src="./student.js?v=16"></script>
 </head>
 <body>
-  <header><h1>Classroom</h1></header>
+  <header class="hud-header">
+    <div class="hud-brand">
+      <div class="hud-holo" data-hologram aria-hidden="true"></div>
+      <div>
+        <p class="hud-kicker" aria-hidden="true">Cadet station · Live link</p>
+        <h1>Classroom</h1>
+        <p class="hud-telemetry" aria-hidden="true"><span class="hud-dot"></span>Link ready · <span data-mission-clock></span></p>
+      </div>
+    </div>
+  </header>
   <main class="student-layout">
     <div>
       <section id="invite-confirmation" class="call-bar" aria-label="Confirm classroom service" hidden>

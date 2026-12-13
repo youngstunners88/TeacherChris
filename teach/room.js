@@ -200,6 +200,7 @@ async function copyLessonInvite(lesson, anchor) {
     await navigator.clipboard.writeText(invite.href);
     lessonStatus.textContent = "Student invite copied.";
   } catch {
+    anchor.parentElement.querySelector("input[aria-label='Student invite link']")?.remove();
     const input = document.createElement("input");
     input.readOnly = true;
     input.value = invite.href;
@@ -269,7 +270,8 @@ scheduleForm.onsubmit = async event => {
   const service = endpoint;
   const prepared = classroom.arcade.selection;
   starting = true;
-  event.submitter.disabled = true;
+  const submitter = event.submitter ?? scheduleForm.querySelector("[type=submit]");
+  submitter.disabled = true;
   updateClassroom();
   try {
     const invite = await classroomRequest(service, "/classrooms", { startsAt });
@@ -288,7 +290,7 @@ scheduleForm.onsubmit = async event => {
   } catch (error) { errorText.textContent = error.message; }
   finally {
     starting = false;
-    event.submitter.disabled = false;
+    submitter.disabled = false;
     updateClassroom();
   }
 };

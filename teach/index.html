@@ -10,8 +10,15 @@
   <script type="module" src="./teacher-entry.js?v=16"></script>
 </head>
 <body>
-  <header>
-    <h1>Teaching room</h1>
+  <header class="hud-header">
+    <div class="hud-brand">
+      <div class="hud-holo" data-hologram aria-hidden="true"></div>
+      <div>
+        <p class="hud-kicker" aria-hidden="true">TC-1 · Command deck</p>
+        <h1>Teaching room</h1>
+        <p class="hud-telemetry" aria-hidden="true"><span class="hud-dot"></span>Systems online · <span data-mission-clock></span></p>
+      </div>
+    </div>
     <div class="class-controls">
       <label>Rewards class <select id="class-picker" disabled></select></label>
       <button id="new-solo" type="button" disabled>New 1-on-1 class</button>

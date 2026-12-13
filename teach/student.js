@@ -63,3 +63,5 @@ function openInvite() {
 classroom.onGoal = displayGoal;
 window.addEventListener("hashchange", () => { if (location.hash) openInvite(); });
 openInvite();
+// Decorative command-center layer; the classroom works without it.
+import("./fx.js?v=16").then(fx => fx.mountFx("student")).catch(() => {});

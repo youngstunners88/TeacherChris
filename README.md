@@ -277,3 +277,15 @@ without delivery, clear the send option.
   test in desktop Chromium. Use an isolated display on Linux, for example
   `xvfb-run -a -s '-screen 0 1600x1100x24' npm run test:classroom --prefix mcp`.
   Set `RECORDING_FIXTURE_OUTPUT` to retain the synthetic WebM for inspection.
+
+## Command-center visuals
+
+`teach/fx.js` adds the decorative layer: a three.js starfield, a rotating
+station hologram, a mission clock, and anime.js bursts when points are
+awarded. It loads after the room and is optional. Without WebGL or with
+`prefers-reduced-motion`, the room shows a still frame or the static CSS
+backdrop and keeps every control. The bundled [three.js](https://threejs.org/)
+0.160.1 and [anime.js](https://animejs.com/) 4.5.0 builds are MIT-licensed
+(`teach/vendor/`). The hologram geometry (`teach/vendor/hud/command-station.json`)
+was modeled with sculta-3d and converted to wireframe edges. Its source script
+is kept outside this repository.
