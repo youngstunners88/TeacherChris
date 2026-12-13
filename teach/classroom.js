@@ -1,3 +1,5 @@
+import { mountGreenroom } from "./greenroom.js";
+import { mountArcade } from "./arcade.js";
 import { mountBoard } from "./board.js?v=12";
 import { adjustableCamera } from "./classroom-tiles.js?v=11";
 
@@ -88,7 +90,7 @@ export async function classroomRequest(endpoint, path, { capability, startsAt } 
     const pending = await responseObject(response);
     const time = new Date(pending.startsAt);
     if (Number.isFinite(time.valueOf())) {
-      throw Object.assign(new Error(`Classroom opens ${time.toLocaleString()}.`), { startsAt: time.valueOf() });
+      throw Object.assign(new Error(`Classroom opens ${time.toLocaleString()}.`), { startsAt: time.valueOf(), serverNow: pending.serverNow, game: pending.game });
     }
   }
   if (!response.ok) throw new Error("The classroom service is unavailable.");
@@ -119,6 +121,7 @@ export function mountClassroom(host, role) {
       <div class="presentation" data-presentation hidden></div>
       <div class="call-people" data-people></div>
     </section>
+    <section data-greenroom hidden></section>
     <section class="classroom-board" aria-label="Whiteboard">
       <h2 data-board-title>Shared whiteboard</h2>
       ${role === "teacher" ? `
@@ -126,6 +129,7 @@ export function mountClassroom(host, role) {
         <button type="button" data-copy-prepared hidden>Copy prepared board</button>
         <button type="button" data-save-class hidden>Save class whiteboards</button>
         <p data-preparation-status role="status"></p>` : ""}
+      <section class="lesson-arcade" data-arcade></section>
       <div data-board></div>
     </section>`;
   const find = selector => host.querySelector(selector);
@@ -136,6 +140,7 @@ export function mountClassroom(host, role) {
   const join = find("[data-join]");
   const presentation = find("[data-presentation]");
   const people = find("[data-people]");
+  const greenroom = role === "student" && mountGreenroom(find("[data-greenroom]"));
   const shareStatus = find("[data-share-status]");
   const message = text => { find("[data-call-status]").textContent = text; };
   const shareSupported = Boolean(navigator.mediaDevices?.getDisplayMedia);
@@ -148,6 +153,49 @@ export function mountClassroom(host, role) {
   let awaitingSnapshot = false;
   let peerSync, scheduledRetry;
   const otherRole = role === "teacher" ? "student" : "teacher";
+
+  let celebrationQueue = [];
+  let celebrationTimer;
+  function celebrate({ first, last, avatar }) {
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first) return;
+    const key = `tc.arcade.celebration.${roomId}.${role}`;
+    try {
+      first = Math.max(first, Number(localStorage.getItem(key) || 0) + 1);
+      if (first > last) return;
+      localStorage.setItem(key, String(last));
+    } catch { return; }
+    celebrationQueue.push({ first, last, avatar });
+    if (!celebrationTimer) playCelebration();
+  }
+
+  function playCelebration() {
+    const event = celebrationQueue[0];
+    if (!event) { celebrationTimer = undefined; return; }
+    const cameraTile = [...media.values()].find(entry => entry.cameraTrack &&
+      entry.identity === "student" && !entry.tile.hidden)?.tile;
+    const badge = document.createElement("div");
+    badge.className = cameraTile ? "arcade-celebration on-camera" : "arcade-celebration";
+    badge.setAttribute("role", "status");
+    badge.textContent = `😎 👑 ${event.first * 10} Rewards points!`;
+    if (!cameraTile && typeof event.avatar === "string") {
+      try {
+        const url = new URL(event.avatar);
+        if (url.origin === location.origin && url.pathname.startsWith("/Rewards/")) {
+          const image = document.createElement("img");
+          image.src = url.href;
+          image.alt = "";
+          badge.prepend(image);
+        }
+      } catch { /* The text celebration works without an avatar. */ }
+    }
+    (cameraTile || find("[data-arcade]")).append(badge);
+    if (event.first++ >= event.last) celebrationQueue.shift();
+    celebrationTimer = setTimeout(() => { badge.remove(); playCelebration(); }, 1400);
+  }
+
+  const arcade = mountArcade(find("[data-arcade]"), {
+    role, celebrate, send: (value, topic = "tc.arcade") => send(topic, value),
+  });
 
   function send(topic, body) {
     const current = room;
@@ -182,6 +230,7 @@ export function mountClassroom(host, role) {
   function sync(topic = "tc.board") {
     send(topic, board.snapshot());
     if (role === "teacher") send("tc.goal", goal ?? null);
+    arcade.sync();
   }
 
   function requestSnapshot() {
@@ -208,6 +257,7 @@ export function mountClassroom(host, role) {
     requestSnapshot();
     // Refresh the tiny read-only projection while Rewards is connected.
     if (role === "teacher") send("tc.goal", goal ?? null);
+    arcade.sync();
   }, 5000);
 
   function controls() {
@@ -250,7 +300,7 @@ export function mountClassroom(host, role) {
     tile.append(element);
     (screening ? presentation : people).append(tile);
     adjustment?.apply();
-    media.set(key, { tile, element, track, adjustment, cameraTrack });
+    media.set(key, { tile, element, track, adjustment, cameraTrack, identity: participant.identity });
     controls();
   }
 
@@ -322,6 +372,8 @@ export function mountClassroom(host, role) {
   const api = {
     message,
     onGoal: () => {},
+    arcade,
+    onRoom: () => {},
     prepare() {
       find("[data-call]").hidden = true;
       boardSection.hidden = false;
@@ -376,6 +428,8 @@ export function mountClassroom(host, role) {
         if (roomId !== details.room) {
           roomId = details.room;
           board.open(roomId, role);
+          arcade.open(roomId);
+          api.onRoom();
         }
         const current = new Room({ adaptiveStream: true, dynacast: true });
         room = current;
@@ -418,6 +472,8 @@ export function mountClassroom(host, role) {
             ? "This classroom seat opened on another device."
             : "Call disconnected. Rejoin to continue.");
         });
+        receive(current, "tc.arcade", 12000, arcade.receive);
+        if (role === "student") receive(current, "tc.celebration", 1024, celebrate);
         receive(current, "tc.board", 2_000_000, edits => board.merge(edits));
         receive(current, "tc.sync", 2_000_000, edits => {
           if (edits === null) sync("tc.sync");
@@ -434,6 +490,7 @@ export function mountClassroom(host, role) {
         await current.connect(url.href, details.token);
         if (attempt !== generation || room !== current) return false;
         connected = true;
+        greenroom?.hide?.();
         audio.hidden = current.canPlaybackAudio;
         controls();
         message("Call connected.");
@@ -449,8 +506,10 @@ export function mountClassroom(host, role) {
         if (error.startsAt) {
           message(error.message);
           join.textContent = "Try to join now";
-          scheduledRetry = setTimeout(() => api.join(credentials),
-            Math.min(2_147_483_647, Math.max(250, error.startsAt - Date.now() + 500)));
+          const delay = greenroom
+            ? greenroom.show(error.startsAt, error.serverNow, error.game)
+            : Math.max(250, error.startsAt - Date.now() + 500);
+          scheduledRetry = setTimeout(() => api.join(credentials), Math.min(2_147_483_647, delay));
           return false;
         }
         message(error.message?.startsWith("The classroom") || error.message === "The LiveKit client could not load."
@@ -462,12 +521,18 @@ export function mountClassroom(host, role) {
       clearTimeout(scheduledRetry);
       join.textContent = "Rejoin call";
       if (reset) {
+        greenroom?.hide?.();
         ++generation;
         roomId = undefined;
         invitation = undefined;
         join.hidden = true;
         boardSection.hidden = true;
         board.close();
+        arcade.close();
+        clearTimeout(celebrationTimer);
+        celebrationTimer = undefined;
+        celebrationQueue = [];
+        host.querySelectorAll(".arcade-celebration").forEach(badge => badge.remove());
         goal = null;
       }
       clearTimeout(peerSync);

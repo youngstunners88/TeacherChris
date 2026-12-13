@@ -287,6 +287,18 @@ try {
   const waiting = await student.context().newPage();
   await waiting.goto(scheduledInvite);
   await waiting.getByText(/^Classroom opens /).waitFor();
+  if (!deployed || process.env.ARCADE === "1") {
+    await waiting.getByText(/^Class starts in /).waitFor();
+    await waiting.getByRole("button", { name: "Quick math" }).click();
+    const question = waiting.locator("[data-question]");
+    const numbers = (await question.textContent()).match(/\d+/g).map(Number);
+    await waiting.getByRole("spinbutton").fill(String(numbers[0] + numbers[1]));
+    await waiting.getByRole("spinbutton").press("Enter");
+    await displayed(waiting, "Correct! Try the next one.");
+    assert.equal(await waiting.locator("[data-arcade]").isVisible(), false);
+    await waiting.reload();
+    await waiting.getByText(/^Class starts in /).waitFor();
+  }
   await waiting.close();
   await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
   await displayed(teacher, "Call connected.");
@@ -511,10 +523,52 @@ try {
   await displayed(student, "10 / 10 · Dance break ready");
   await teacher.getByRole("button", { name: /Done with the break/ }).click();
   await displayed(student, "0 / 65 points · Round 2");
+  const arcade = !deployed || process.env.ARCADE === "1";
+  if (arcade) {
+    const teacherArcade = teacher.locator("[data-arcade]");
+    const studentArcade = student.locator("[data-arcade]");
+    await teacherArcade.getByRole("button", { name: "Edit lesson template" }).click();
+    await teacher.getByLabel("Preview stage").selectOption("1");
+    await teacher.getByRole("button", { name: "Preview activity" }).click();
+    await teacher.getByRole("button", { name: "Library", exact: true }).click();
+    await teacher.getByText("Preview: correct.").waitFor();
+    await teacher.getByRole("dialog", { name: "" }).filter({ hasText: "Reusable lesson template" })
+      .getByRole("button", { name: "Close", exact: true }).click();
+    const select = async stage => {
+      await teacherArcade.getByLabel("Lesson stage").selectOption(stage);
+      await teacherArcade.getByRole("button", { name: "Open answers" }).click();
+    };
+    await select("1");
+    await studentArcade.getByRole("button", { name: "Bakery", exact: true }).click();
+    await displayed(student, "Try again. You can change your answer.");
+    await studentArcade.getByRole("button", { name: "Library", exact: true }).press("Enter");
+    await displayed(student, "Correct! +3 Rewards points.");
+    assert.ok(ideaTraffic.filter(({ topic }) => topic === "tc.arcade").every(({ body }) => !body.includes('"keys"')));
+    await select("3");
+    for (const word of ["read", "I", "every", "day."]) {
+      await studentArcade.getByRole("button", { name: word, exact: true }).press("Enter");
+    }
+    await studentArcade.getByRole("button", { name: "I", exact: true }).press("ArrowLeft");
+    await studentArcade.getByRole("button", { name: "Check answer" }).press("Enter");
+    await displayed(student, "Correct! +3 Rewards points.");
+    await select("4");
+    const spelling = studentArcade.getByLabel("Spelling answer");
+    await spelling.fill("LIBRARY!");
+    await spelling.press("Enter");
+    await displayed(student, "Correct! +5 Rewards points.");
+    await displayed(student, "😎 👑 20 Rewards points!");
+    await teacherArcade.getByRole("button", { name: "Reveal answer" }).click();
+    await displayed(student, "Answer: library");
+    await displayed(student, "11 / 65 points · Round 2");
+  }
   await student.reload();
   await displayed(student, "Call connected.");
   await displayed(student, "Movable image card");
-  await displayed(student, "0 / 65 points · Round 2");
+  await displayed(student, `${arcade ? "11" : "0"} / 65 points · Round 2`);
+  if (arcade) {
+    await displayed(student, "Correct! +5 Rewards points.");
+    assert.equal(await student.locator(".arcade-celebration").count(), 0);
+  }
   await teacher.reload();
   await displayed(teacher, "Call connected.");
   await displayed(teacher, "Movable image card");
@@ -533,7 +587,7 @@ try {
   await second.goto(invite);
   await displayed(second, "Call connected.");
   await displayed(second, "Teacher concurrent");
-  await displayed(second, "0 / 65 points · Round 2");
+  await displayed(second, `${arcade ? "11" : "0"} / 65 points · Round 2`);
   await displayed(student, "This classroom seat opened on another device.");
   console.log("Read-only Rewards meter, both refreshes, and second-device seat replacement passed.");
 

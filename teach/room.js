@@ -1,4 +1,4 @@
-import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=12";
+import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=13";
 import { mountLessonNotes } from "./lesson-notes.js?v=9";
 import { mountLessonIdeas } from "./lesson-ideas.js?v=9";
 import { mountLessonMaterials } from "./lesson-materials.js?v=12";
@@ -111,7 +111,11 @@ function updateClassroom() {
   notes.show(selected);
   const sameStudent = current?.classId === activeLesson?.classId &&
     current?.students.some(student => student.id === activeLesson?.studentId);
-  if (activeLesson) classroom.publishGoal(sameStudent && current?.students.length === 1 ? current.goal : null);
+  if (activeLesson) {
+    classroom.publishGoal(sameStudent && current?.students.length === 1 ? current.goal : null);
+    const student = sameStudent && current.students.find(item => item.id === activeLesson.studentId);
+    if (student) classroom.arcade.observeScore(student.total, student.avatarUrl);
+  }
 }
 
 setupButton.onclick = () => {
@@ -281,6 +285,13 @@ endLesson.onclick = () => {
   lessonStatus.textContent = "You left the classroom.";
 };
 
+classroom.onRoom = updateClassroom;
+classroom.arcade.setAward(amount => {
+  if (!activeLesson || !bridge) return false;
+  return window.TeacherChrisRoom.awardPoints({
+    classId: activeLesson.classId, studentId: activeLesson.studentId, amount,
+  }).student;
+});
 if (activeLesson) joinClassroom();
 else classroom.prepare();
 
