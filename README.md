@@ -36,7 +36,12 @@ GitHub Pages serves the classroom UI. The token service needs a separate Node.js
 
 For Vercel, connect this repository with `classroom` as the project root and set the production environment variables above. Vercel runs `classroom/server.mjs` as the service entry point. Store the API secret and teacher access key as production secrets. For a standalone Node host, run `node classroom/server.mjs` behind HTTPS. Forward the Authorization header through the proxy and omit it from request logs.
 
-Enter the token-service URL and the teacher access key under **Classroom setup**. A student opening an invite from another HTTPS service must review its address before joining. The classroom service is stateless. The invite can still be used until it expires even if the teacher has left, and restarting with the same signing secret keeps existing invites valid. Share invitations only with the intended student.
+Enter the token-service URL and its configured `CLASSROOM_ACCESS_KEY` under
+**Classroom setup**. If setup opens from **Start lesson**, saving the key starts
+the lesson. A rejected key returns you to setup to check the URL and key.
+A student opening an invite from another HTTPS service must review its address
+before joining. Share invitations only with the intended student. The classroom
+service is stateless and the invite can be used until it expires.
 
 ## Interaction references
 
@@ -100,10 +105,19 @@ browser for future lessons.
 
 Open **Lesson materials** and upload PDFs or worksheet images (PNG, JPEG, WebP,
 or GIF) up to 25 MB per file. Select a file and, for a PDF, enter its page
-number. **Show page on whiteboard** displays that page beneath the board
-annotations. Showing another page replaces the displayed worksheet and keeps
-the annotations. Use **Select** and **Delete selected** to remove the displayed
-page. Export Word worksheets as PDFs before uploading.
+number. **Show page on whiteboard** displays that page. Use **Previous page**
+and **Next page** on the board to lead the class through the PDF. Pen strokes
+from either participant stay on the page where they were drawn. Reload a
+previously displayed PDF from **Lesson materials** to enable its page controls.
+Use **Worksheet size** to resize the shared page and its annotations, or
+**Zoom in**, **Pan**, and **Fit board** to change your own view. Use **Select**
+and **Delete selected** to remove the displayed page. Export Word worksheets
+as PDFs before uploading.
+
+In the teacher view, drag a camera tile by its name and resize it from the
+bottom-right corner. Choose **Dock** to return it to the call area. The move
+and resize controls also respond to the arrow keys. These adjustments affect
+the teacher's view.
 
 Original files stay in the teacher's browser. During a shared lesson, only
 the rendered worksheet page travels through the existing board connection.

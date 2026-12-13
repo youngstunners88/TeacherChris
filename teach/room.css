@@ -60,8 +60,10 @@ iframe { display: block; width: 100%; border: 0; }
 .board-controls .actions, .call-bar .actions { margin-top: 0; align-items: center; }
 .board-controls { display: grid; gap: .5rem; margin-bottom: .7rem; }
 .board-controls form input { flex: 1 1 15rem; min-width: 0; }
+.board-viewport { overflow: auto; max-height: min(75dvh, 52rem); border-radius: .5rem; }
 .board-sheet { display: block; width: 100%; border-radius: .5rem; touch-action: none; user-select: none; }
 .board-sheet [data-id] { cursor: grab; }
+.board-sheet.board-panning { touch-action: pan-x pan-y; cursor: grab; }
 .board-sheet .board-selected > :first-child { filter: drop-shadow(0 0 3px #167d9b); }
 .board-sheet [data-preview] { opacity: .7; pointer-events: none; }
 .board-tray { display: flex; align-items: baseline; padding: .55rem; gap: .7rem; margin-top: .55rem;
@@ -77,6 +79,16 @@ iframe { display: block; width: 100%; border: 0; }
 .call-people div { max-width: 10rem; }
 .call-people span, .presentation span { display: block; margin-bottom: .2rem; }
 .call-people video, .presentation video { display: block; width: 100%; background: #0b1018; border-radius: .4rem; }
+.call-people .adjustable-camera { position: relative; max-width: none; flex: none; }
+.call-people .camera-floating {
+  position: fixed; z-index: 5; background: var(--surface); border: 1px solid var(--line);
+  border-radius: .55rem; padding: .25rem; box-shadow: 0 4px 18px #0007;
+}
+.call-people .camera-tile-title { display: flex; gap: .25rem; justify-content: space-between; max-width: none; }
+.camera-tile-title button, .camera-tile-resize { padding: .2rem .45rem; touch-action: none; }
+.camera-tile-title button:first-child { flex: 1; text-align: left; cursor: grab; }
+.camera-tile-resize { position: absolute; right: .25rem; bottom: .25rem; cursor: nwse-resize; }
+.adjustable-camera video { aspect-ratio: 16 / 9; object-fit: contain; }
 .presentation > div { flex: 1 1 16rem; min-width: 0; }
 .presentation video { max-height: 52vh; }
 #lesson-notes-content, #lesson-ideas-content, #lesson-materials-content { padding: 0 1rem 1rem; }

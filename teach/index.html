@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Teaching room · Teacher Chris</title>
-  <link rel="stylesheet" href="./room.css?v=10">
-  <script type="module" src="./teacher-entry.js?v=10"></script>
+  <link rel="stylesheet" href="./room.css?v=11">
+  <script type="module" src="./teacher-entry.js?v=11"></script>
 </head>
 <body>
   <header>
@@ -28,13 +28,16 @@
       </div>
     </form>
   </dialog>
-  <dialog id="classroom-setup">
+  <dialog id="classroom-setup" aria-labelledby="classroom-setup-title">
     <form id="classroom-setup-form" method="post">
-      <h2>Classroom setup</h2>
+      <h2 id="classroom-setup-title">Classroom setup</h2>
       <label>Classroom service URL <input name="endpoint" type="url" required autocomplete="off"></label>
-      <label>Teacher access key <input name="key" type="password" required autocomplete="off"></label>
+      <label>Teacher access key <input name="key" type="password" spellcheck="false" autocapitalize="none"
+        autocomplete="off" aria-describedby="classroom-key-help setup-error" autofocus></label>
+      <p id="classroom-key-help">Paste the teacher key set as CLASSROOM_ACCESS_KEY on this service.</p>
       <p id="setup-error" role="alert"></p>
       <div class="actions">
+        <button id="reveal-classroom-key" type="button">Show key</button>
         <button id="cancel-setup" type="button">Cancel</button>
         <button type="submit">Save setup</button>
       </div>

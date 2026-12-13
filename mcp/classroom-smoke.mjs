@@ -122,7 +122,7 @@ async function displayed(page, text) {
   try {
     await page.getByText(text, { exact: true }).first().waitFor();
   } catch (error) {
-    const status = await page.locator("#lesson-status, [data-call-status]").allTextContents();
+    const status = await page.locator("#lesson-status, [data-call-status]").allTextContents().catch(() => []);
     throw new Error(`Expected "${text}". Classroom status: ${status.filter(Boolean).join(" / ")}`, { cause: error });
   }
 }
@@ -253,10 +253,20 @@ try {
   await teacher.locator("#full-rewards summary").click();
   await teacher.getByRole("button", { name: "Classroom setup" }).click();
   await teacher.getByLabel("Classroom service URL").fill(tokenService);
-  await teacher.getByLabel("Teacher access key").evaluate((input, key) => { input.value = key; }, accessKey);
+  await teacher.getByLabel("Teacher access key").fill("short-key");
+  await teacher.getByRole("button", { name: "Save setup" }).click();
+  await teacher.getByText(/Check the key. It uses/).waitFor();
+  await teacher.getByRole("button", { name: "Show key" }).click();
+  assert.equal(await teacher.getByLabel("Teacher access key").getAttribute("type"), "text");
+  await teacher.getByRole("button", { name: "Hide key" }).click();
+  await teacher.getByLabel("Teacher access key").fill("synthetic-invalid-access-key-only-test");
   await teacher.getByRole("button", { name: "Save setup" }).click();
   await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
+  await teacher.getByText(/The classroom service rejected this key/).waitFor();
+  await teacher.getByLabel("Teacher access key").evaluate((input, key) => { input.value = key; }, accessKey);
+  await teacher.getByRole("button", { name: "Save setup" }).click();
   await displayed(teacher, "Call connected.");
+  console.log("Setup format feedback, rejected key, and retry passed.");
   await teacher.getByRole("region", { name: "Whiteboard" }).waitFor();
   await teacher.getByText("Card tray", { exact: true }).waitFor();
   await ideasPanel.locator("summary").click();
@@ -298,14 +308,55 @@ try {
   await displayed(student, "Private prepared card");
   await worksheet(student).waitFor();
   assert.equal(await worksheet(student).getAttribute("href"), firstWorksheet);
-  await materials.getByRole("spinbutton", { name: /Page/ }).fill("2");
-  await materials.getByRole("button", { name: "Show page on whiteboard" }).click();
+  const draw = async (page, color) => {
+    await page.getByRole("button", { name: "Pen", exact: true }).click();
+    await page.getByLabel("Ink color").selectOption(color);
+    const sheet = page.locator(".board-sheet");
+    await sheet.scrollIntoViewIfNeeded();
+    const box = await sheet.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 42);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 35, box.y + 60, { steps: 5 });
+    await page.mouse.up();
+  };
+  const ink = page => page.locator("[data-items] polyline");
+  await draw(teacher, "2");
+  await ink(student).waitFor();
+  assert.equal(await ink(student).getAttribute("stroke"), "#af4351");
+  const previous = teacher.getByRole("button", { name: "Previous page", exact: true });
+  const next = teacher.getByRole("button", { name: "Next page", exact: true });
+  assert.ok(await previous.isDisabled());
+  await next.click();
   await student.waitForFunction(first => {
     const image = document.querySelector('[data-items] image[aria-label="Worksheet page"]');
     return image && image.getAttribute("href") !== first;
   }, firstWorksheet);
   assert.equal(await worksheet(student).getAttribute("href"), await worksheet(teacher).getAttribute("href"));
-  console.log("Prepared board, persistent PDF library, explicit sharing, and PDF page switching passed.");
+  assert.ok(await next.isDisabled());
+  assert.equal(await ink(student).count(), 0);
+  await draw(student, "3");
+  await ink(teacher).waitFor();
+  assert.equal(await ink(teacher).getAttribute("stroke"), "#38704e");
+  await student.getByRole("button", { name: "Undo my edit" }).click();
+  await ink(teacher).waitFor({ state: "detached" });
+  await previous.click();
+  await ink(student).waitFor();
+  assert.equal(await ink(student).getAttribute("stroke"), "#af4351");
+  const size = teacher.getByRole("slider", { name: "Worksheet size" });
+  await size.fill("75");
+  await student.waitForFunction(() =>
+    document.querySelector("[data-items] polyline")?.parentElement.getAttribute("transform")?.includes("scale(0.75)"));
+  await size.fill("100");
+  await teacher.getByRole("button", { name: "Zoom in", exact: true }).click();
+  assert.equal(await teacher.locator("[data-zoom]").textContent(), "125%");
+  assert.equal(await student.locator("[data-zoom]").textContent(), "100%");
+  assert.ok(await teacher.locator(".board-viewport").evaluate(element => element.scrollWidth > element.clientWidth));
+  await teacher.getByRole("button", { name: "Fit board" }).click();
+  await next.click();
+  await student.getByText("Page 2 of 2", { exact: true }).waitFor();
+  assert.equal(await ink(student).count(), 0);
+  await student.getByLabel("Ink color").selectOption("0");
+  console.log("Prepared board, PDF paging, page-specific ink, worksheet sizing, and local zoom passed.");
   const studentKey = new URLSearchParams(new URL(invite).hash.slice(1)).get("invite");
   assert.equal((await fetch(tokenService + "/classrooms", { method: "POST", headers: {
     Origin: origin, Authorization: "Bearer " + studentKey,
@@ -344,22 +395,6 @@ try {
     context.fillRect(0, 0, 32, 32);
     return canvas.toDataURL("image/png").split(",")[1];
   });
-  const secondWorksheet = await worksheet(student).getAttribute("href");
-  await materials.getByLabel("Upload PDF or worksheet image").setInputFiles({
-    name: "synthetic-worksheet.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
-  });
-  try {
-    await materials.getByText("Materials saved in this browser.").waitFor();
-  } catch (error) {
-    throw new Error(await materials.getByRole("status").textContent(), { cause: error });
-  }
-  await materials.getByRole("button", { name: "Show page on whiteboard" }).click();
-  await student.waitForFunction(previous => {
-    const image = document.querySelector('[data-items] image[aria-label="Worksheet page"]');
-    return image && image.getAttribute("href") !== previous;
-  }, secondWorksheet);
-  assert.equal(await worksheet(student).getAttribute("href"), await worksheet(teacher).getAttribute("href"));
-  console.log("An uploaded worksheet image can replace the PDF page on the shared board.");
   await teacher.locator("#classroom input[type=file]").setInputFiles({
     name: "sample.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
   });
@@ -380,10 +415,47 @@ try {
   await pen.send("Input.dispatchMouseEvent", { type: "mouseMoved", pointerType: "pen", x: x + 75, y: y + 55, buttons: 1 });
   await pen.send("Input.dispatchMouseEvent", { type: "mouseReleased", pointerType: "pen", x: x + 75, y: y + 55, button: "left", buttons: 0, clickCount: 1 });
   await teacher.locator("[data-items] polyline").nth(2).waitFor();
+  const secondWorksheet = await worksheet(student).getAttribute("href");
+  await materials.getByLabel("Upload PDF or worksheet image").setInputFiles({
+    name: "synthetic-worksheet.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  await materials.getByRole("button", { name: "Show page on whiteboard" }).click();
+  await student.waitForFunction(previous => {
+    const image = document.querySelector('[data-items] image[aria-label="Worksheet page"]');
+    return image && image.getAttribute("href") !== previous;
+  }, secondWorksheet);
+  assert.equal(await worksheet(student).getAttribute("href"), await worksheet(teacher).getAttribute("href"));
   console.log("Concurrent edits, own undo, card drag, mouse, touch, stylus, image, and export passed.");
 
   await teacher.getByRole("button", { name: "Turn on camera" }).click();
   await student.locator('[aria-label="Teacher camera"] video').waitFor();
+  await student.getByRole("button", { name: "Turn on camera" }).click();
+  const studentTile = teacher.locator('[aria-label="Student camera"]');
+  await studentTile.locator("video").waitFor();
+  const moveTile = studentTile.getByRole("button", { name: "Move student camera" });
+  const tileBefore = await studentTile.boundingBox();
+  const handle = await moveTile.boundingBox();
+  await teacher.mouse.move(handle.x + 12, handle.y + 10);
+  await teacher.mouse.down();
+  await teacher.mouse.move(handle.x + 140, handle.y + 80, { steps: 5 });
+  await teacher.mouse.up();
+  assert.ok(await studentTile.evaluate(element => element.classList.contains("camera-floating")));
+  assert.ok((await studentTile.boundingBox()).x > tileBefore.x);
+  const resizeTile = studentTile.getByRole("button", { name: "Resize student camera" });
+  const grip = await resizeTile.boundingBox();
+  await teacher.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await teacher.mouse.down();
+  await teacher.mouse.move(grip.x + grip.width / 2 + 45, grip.y + grip.height / 2 + 25, { steps: 5 });
+  await teacher.mouse.up();
+  const draggedWidth = (await studentTile.boundingBox()).width;
+  assert.ok(draggedWidth > tileBefore.width);
+  await resizeTile.press("ArrowRight");
+  assert.ok((await studentTile.boundingBox()).width > draggedWidth);
+  await studentTile.getByRole("button", { name: "Dock student camera" }).click();
+  assert.ok(!await studentTile.evaluate(element => element.classList.contains("camera-floating")));
+  await student.getByRole("button", { name: "Turn off camera" }).click();
+  await studentTile.waitFor({ state: "hidden" });
+  console.log("Student camera drag, resize by pointer and keyboard, and docking passed.");
   await student.getByRole("button", { name: "Turn on mic" }).click();
   await teacher.locator("[data-people] audio").waitFor({ state: "attached" });
   await share(teacher, student, "Teacher");
@@ -403,6 +475,12 @@ try {
   await teacher.reload();
   await displayed(teacher, "Call connected.");
   await displayed(teacher, "Movable image card");
+  await materials.locator("summary").click();
+  await materials.getByLabel("Saved materials").selectOption({ label: materialName });
+  await materials.getByRole("button", { name: "Show page on whiteboard" }).click();
+  await teacher.getByText("Page 1 of 2", { exact: true }).waitFor();
+  await ink(teacher).waitFor();
+  assert.equal(await ink(teacher).getAttribute("stroke"), "#af4351");
   assert.deepEqual(await ideasStorage(teacher), originalIdeas);
   await ideasPanel.locator("summary").click();
   await ideasPanel.getByLabel("Find ideas").fill(ideaTitle);

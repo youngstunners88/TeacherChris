@@ -1,4 +1,4 @@
-import { worksheetDimension } from "./board.js?v=10";
+import { worksheetDimension } from "./board.js?v=11";
 
 const pdfType = "application/pdf";
 const imageType = /^image\/(png|jpeg|webp|gif)$/;
@@ -105,12 +105,14 @@ export function mountLessonMaterials(host, worksheetTarget) {
   const show = host.querySelector("[data-show]");
   const remove = host.querySelector("[data-remove]");
   const status = host.querySelector("[role=status]");
-  let pdf;
+  let pdf, selectedMaterial, busy = false;
 
   async function useLibrary(action) {
+    busy = true;
     upload.disabled = list.disabled = show.disabled = remove.disabled = page.disabled = true;
     try { await action(); }
     finally {
+      busy = false;
       upload.disabled = page.disabled = false;
       list.disabled = remove.disabled = !list.value;
       show.disabled = !selectedMaterial;
@@ -147,7 +149,6 @@ export function mountLessonMaterials(host, worksheetTarget) {
     return material;
   }
 
-  let selectedMaterial;
   async function selectMaterial() {
     selectedMaterial = undefined;
     try {
@@ -197,7 +198,7 @@ export function mountLessonMaterials(host, worksheetTarget) {
       return;
     }
     if (!selectedMaterial) return;
-    const number = page.valueAsNumber;
+    const number = pdf ? page.valueAsNumber : 1;
     if (pdf && (!Number.isInteger(number) || number < 1 || number > pdf.numPages)) {
       status.textContent = `Choose a page from 1 to ${pdf.numPages}.`;
       return;
@@ -205,7 +206,8 @@ export function mountLessonMaterials(host, worksheetTarget) {
     status.textContent = "Preparing worksheet page…";
     try {
       const canvas = pdf ? await pdfCanvas(pdf, number) : await imageCanvas(selectedMaterial.file);
-      status.textContent = place(canvas) ? "Page shown on the whiteboard." :
+      status.textContent = place(canvas, { materialId: selectedMaterial.id, page: number, pages: pdf?.numPages ?? 1 })
+        ? "Page shown on the whiteboard." :
         "Page could not be placed. Check that the board is still open and has room.";
     } catch {
       status.textContent = "Could not render this page. Try a different page or file.";
@@ -237,4 +239,29 @@ export function mountLessonMaterials(host, worksheetTarget) {
       }
     });
   });
+
+  return async (id, number) => {
+    if (busy) throw new Error("Wait for the current material to finish loading.");
+    const place = worksheetTarget();
+    if (!place) throw new Error("The whiteboard is opening. Try again in a moment.");
+    return useLibrary(async () => {
+      let otherPdf;
+      try {
+        const current = selectedMaterial?.id === id ? pdf : undefined;
+        if (!current) {
+          const material = await stored("readonly", store => store.get(id));
+          if (!material) throw new Error("Reopen this PDF from Lesson materials to page through it.");
+          otherPdf = await openPdf(material.file);
+        }
+        const document = current || otherPdf;
+        const canvas = await pdfCanvas(document, number);
+        if (!place(canvas, { materialId: id, page: number, pages: document.numPages })) {
+          throw new Error("Could not show this page. Check that the board is open and has space.");
+        }
+        if (current) page.value = number;
+      } finally {
+        if (otherPdf) await otherPdf.loadingTask.destroy().catch(() => {});
+      }
+    });
+  };
 }

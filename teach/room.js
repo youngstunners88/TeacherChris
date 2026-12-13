@@ -1,7 +1,7 @@
-import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=10";
+import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=11";
 import { mountLessonNotes } from "./lesson-notes.js?v=9";
 import { mountLessonIdeas } from "./lesson-ideas.js?v=9";
-import { mountLessonMaterials } from "./lesson-materials.js?v=10";
+import { mountLessonMaterials } from "./lesson-materials.js?v=11";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
@@ -25,7 +25,7 @@ let lastRoster = "";
 
 const classroomHost = find("#classroom");
 const classroom = mountClassroom(classroomHost, "teacher");
-mountLessonMaterials(find("#lesson-materials-content"), classroom.worksheetTarget);
+classroom.setPageLoader(mountLessonMaterials(find("#lesson-materials-content"), classroom.worksheetTarget));
 const notes = mountLessonNotes(find("#lesson-notes-content"), (method, args) => {
   if (!bridge) throw new Error("Rewards is unavailable.");
   if (method === "saveCloseout") checkLessonScope(method, args);
@@ -34,6 +34,7 @@ const notes = mountLessonNotes(find("#lesson-notes-content"), (method, args) => 
 mountLessonIdeas(find("#lesson-ideas-content"), notes.previewIdeaDraft);
 const setup = find("#classroom-setup");
 const setupForm = find("#classroom-setup-form");
+const setupButton = find("#setup-classroom");
 const startLesson = find("#start-lesson");
 const launchHelp = find("#lesson-launch-help");
 const copyClassroom = find("#copy-classroom");
@@ -85,6 +86,7 @@ function updateClassroom() {
   startLesson.hidden = Boolean(activeLesson);
   launchHelp.hidden = Boolean(activeLesson);
   startLesson.disabled = starting || !selected;
+  setupButton.disabled = starting;
   copyClassroom.hidden = !activeLesson;
   endLesson.hidden = !activeLesson;
   classPicker.disabled = !current || Boolean(activeLesson);
@@ -98,27 +100,50 @@ function updateClassroom() {
   if (activeLesson) classroom.publishGoal(sameStudent && current?.students.length === 1 ? current.goal : null);
 }
 
-function showSetup() {
+let startAfterSetup = false;
+const teacherKeyField = setupForm.elements.key;
+const setupError = find("#setup-error");
+const revealKey = find("#reveal-classroom-key");
+
+function showSetup(start = false, error = "", endpoint = classroomConfig?.endpoint || productionService) {
+  startAfterSetup = start;
   setupForm.reset();
-  find("#setup-error").textContent = "";
-  setupForm.elements.endpoint.value = classroomConfig?.endpoint || productionService;
+  teacherKeyField.type = "password";
+  revealKey.textContent = "Show key";
+  setupError.textContent = error;
+  setupForm.elements.endpoint.value = endpoint;
   setup.showModal();
 }
 
-find("#setup-classroom").onclick = showSetup;
+setupButton.onclick = () => showSetup();
 find("#cancel-setup").onclick = () => setup.close();
+setup.addEventListener("close", () => {
+  if (setup.open) return;
+  setupForm.reset();
+  teacherKeyField.type = "password";
+});
+revealKey.onclick = () => {
+  const reveal = teacherKeyField.type === "password";
+  teacherKeyField.type = reveal ? "text" : "password";
+  revealKey.textContent = reveal ? "Hide key" : "Show key";
+};
 setupForm.onsubmit = event => {
   event.preventDefault();
   try {
     const endpoint = serviceURL(setupForm.elements.endpoint.value);
-    const key = setupForm.elements.key.value.trim();
-    if (!accessKeyPattern.test(key)) throw new Error("Enter the teacher access key for this service.");
+    const key = teacherKeyField.value.trim();
+    if (!key) throw new Error("Paste the teacher access key configured on this classroom service.");
+    if (!accessKeyPattern.test(key)) throw new Error("Check the key. It uses 32–256 letters, numbers, underscores, or hyphens.");
     classroomConfig = { endpoint, key };
     storeSession("tc-setup", classroomConfig);
     setupForm.reset();
     setup.close();
-    lessonStatus.textContent = "Setup saved for this tab. Choose Start lesson to open the classroom.";
-  } catch (error) { find("#setup-error").textContent = error.message; }
+    if (startAfterSetup) void startLesson.onclick();
+    else lessonStatus.textContent = "Setup saved for this tab. Choose Start lesson to open the classroom.";
+  } catch (error) {
+    setupError.textContent = error.message;
+    teacherKeyField.focus();
+  }
 };
 
 function joinClassroom() {
@@ -139,9 +164,10 @@ function joinClassroom() {
 startLesson.onclick = async () => {
   const selected = selection();
   if (!selected || starting) return;
-  if (!classroomConfig) return showSetup();
+  if (!classroomConfig) return showSetup(true);
   starting = true;
   startLesson.disabled = true;
+  setupButton.disabled = true;
   lessonStatus.textContent = "Starting classroom…";
   try {
     const { endpoint, key } = classroomConfig;
@@ -156,8 +182,16 @@ startLesson.onclick = async () => {
     lessonStatus.textContent = "Invite one student. The link is valid for eight hours.";
     joinClassroom();
   } catch (error) {
-    lessonStatus.textContent = error.message === "Failed to fetch"
-      ? "Cannot reach the classroom service. LiveKit Meet is available below." : error.message;
+    if (error.status === 401) {
+      const endpoint = classroomConfig.endpoint;
+      classroomConfig = null;
+      storeSession("tc-setup", null);
+      lessonStatus.textContent = "";
+      showSetup(true, "The classroom service rejected this key. Check the service URL and paste its teacher access key.", endpoint);
+    } else {
+      lessonStatus.textContent = error.message === "Failed to fetch"
+        ? "Cannot reach the classroom service. LiveKit Meet is available below." : error.message;
+    }
   } finally {
     starting = false;
     updateClassroom();

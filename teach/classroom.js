@@ -1,4 +1,5 @@
-import { mountBoard } from "./board.js?v=10";
+import { mountBoard } from "./board.js?v=11";
+import { adjustableCamera } from "./classroom-tiles.js?v=11";
 
 export const productionService = "https://teacherchris-classroom.vercel.app";
 const loopback = hostname => hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
@@ -76,7 +77,9 @@ export async function classroomRequest(endpoint, path, capability) {
     method: "POST", headers: { Authorization: "Bearer " + capability },
     credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12000),
   });
-  if (response.status === 401) throw new Error("The classroom key or invitation has expired or is invalid.");
+  if (response.status === 401) {
+    throw Object.assign(new Error("The classroom key or invitation has expired or is invalid."), { status: 401 });
+  }
   if (!response.ok) throw new Error("The classroom service is unavailable.");
   const details = await responseObject(response);
   if (!roomPattern.test(details.room) || typeof details.room !== "string" ||
@@ -124,6 +127,7 @@ export function mountClassroom(host, role) {
   const message = text => { find("[data-call-status]").textContent = text; };
   const shareSupported = Boolean(navigator.mediaDevices?.getDisplayMedia);
   const media = new Map();
+  const cameraLayouts = new Map();
   let room, roomId, invitation, goal, generation = 0;
   let connected = false;
   let delivery = { tail: Promise.resolve(), count: 0 };
@@ -151,7 +155,7 @@ export function mountClassroom(host, role) {
     }).finally(() => { queue.count -= 1; });
   }
 
-  const board = mountBoard(find("[data-board]"), edits => send("tc.board", edits));
+  const board = mountBoard(find("[data-board]"), edits => send("tc.board", edits), role);
   const boardSection = find(".classroom-board");
   const copyPrepared = find("[data-copy-prepared]");
   if (copyPrepared) copyPrepared.onclick = () => {
@@ -209,24 +213,34 @@ export function mountClassroom(host, role) {
     const tile = document.createElement("div");
     const name = participant.identity === "teacher" ? "Teacher" : "Student";
     const element = track.attach();
+    let adjustment;
+    const cameraTrack = track.kind === "video" && !screening;
     element.autoplay = true;
     element.playsInline = true;
     if (local) element.muted = true;
     if (track.kind === "video") {
       tile.ariaLabel = screening ? `${name} is sharing a screen` : `${name} camera`;
-      const caption = document.createElement("span");
-      caption.textContent = screening ? `${name}’s screen` : name;
-      tile.append(caption);
+      tile.hidden = cameraTrack && publication.isMuted;
+      if (role === "teacher" && cameraTrack) {
+        if (!cameraLayouts.has(name)) cameraLayouts.set(name, {});
+        adjustment = adjustableCamera(tile, name, cameraLayouts.get(name));
+      } else {
+        const caption = document.createElement("span");
+        caption.textContent = screening ? `${name}’s screen` : name;
+        tile.append(caption);
+      }
     }
     tile.append(element);
     (screening ? presentation : people).append(tile);
-    media.set(key, { tile, element, track });
+    adjustment?.apply();
+    media.set(key, { tile, element, track, adjustment, cameraTrack });
     controls();
   }
 
   function detach(publication) {
     const entry = media.get(publication.trackSid);
     if (!entry) return;
+    entry.adjustment?.dispose();
     entry.track.detach(entry.element);
     entry.tile.remove();
     media.delete(publication.trackSid);
@@ -235,6 +249,13 @@ export function mountClassroom(host, role) {
 
   function clearMedia() {
     for (const trackSid of media.keys()) detach({ trackSid });
+  }
+
+  function showCamera(publication, visible) {
+    const entry = media.get(publication.trackSid);
+    if (!entry?.cameraTrack) return;
+    entry.tile.hidden = !visible;
+    if (visible) entry.adjustment?.apply();
   }
 
   async function toggle(button, operation, fallback) {
@@ -297,9 +318,10 @@ export function mountClassroom(host, role) {
       if (boardSection.hidden) return null;
       const boardRoom = roomId;
       const attempt = generation;
-      return canvas => boardRoom === roomId && attempt === generation && !boardSection.hidden &&
-        board.placeWorksheet(canvas);
+      return (canvas, material) => boardRoom === roomId && attempt === generation && !boardSection.hidden &&
+        board.placeWorksheet(canvas, material);
     },
+    setPageLoader: board.setPageLoader,
     publishGoal(value) {
       goal = value && { earned: value.earned, target: value.target, round: value.round, done: value.done };
       send("tc.goal", goal ?? null);
@@ -339,6 +361,8 @@ export function mountClassroom(host, role) {
         current.on(RoomEvent.TrackUnsubscribed, (_track, pub) => detach(pub));
         current.on(RoomEvent.LocalTrackPublished, (pub, p) => { if (pub.track) attach(pub.track, pub, p, true); });
         current.on(RoomEvent.LocalTrackUnpublished, detach);
+        current.on(RoomEvent.TrackMuted, pub => showCamera(pub, false));
+        current.on(RoomEvent.TrackUnmuted, pub => showCamera(pub, true));
         current.on(RoomEvent.AudioPlaybackStatusChanged, () => { audio.hidden = current.canPlaybackAudio; });
         current.on(RoomEvent.ParticipantConnected, syncPeer);
         current.on(RoomEvent.ParticipantDisconnected, () => {
