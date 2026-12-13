@@ -1,7 +1,7 @@
-import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=11";
+import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=12";
 import { mountLessonNotes } from "./lesson-notes.js?v=9";
 import { mountLessonIdeas } from "./lesson-ideas.js?v=9";
-import { mountLessonMaterials } from "./lesson-materials.js?v=11";
+import { mountLessonMaterials } from "./lesson-materials.js?v=12";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");
@@ -36,14 +36,26 @@ const setup = find("#classroom-setup");
 const setupForm = find("#classroom-setup-form");
 const setupButton = find("#setup-classroom");
 const startLesson = find("#start-lesson");
+const scheduleButton = find("#schedule-lesson");
+const scheduleDialog = find("#schedule-lesson-dialog");
+const scheduleForm = find("#schedule-lesson-form");
+const scheduledPanel = find("#scheduled-lessons");
+const scheduledList = find("#scheduled-list");
+const scheduleStorage = "teacherchris.scheduledLessons.v1";
 const launchHelp = find("#lesson-launch-help");
 const copyClassroom = find("#copy-classroom");
 const endLesson = find("#end-lesson");
 const lessonStatus = find("#lesson-status");
 const goalSettings = find("#goal-settings");
 const lessonMeter = find("#lesson-meter");
-const accessKeyPattern = /^[A-Za-z0-9_-]{32,256}$/;
-let classroomConfig = readSession("tc-setup", item => typeof item.key === "string" && accessKeyPattern.test(item.key));
+let endpoint = readSession("tc-service", () => true)?.endpoint || productionService;
+try { sessionStorage.removeItem("tc-setup"); } catch { /* A service override is optional. */ }
+let scheduled = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(scheduleStorage));
+  if (Array.isArray(saved)) scheduled = saved.filter(item => item?.expiresAt > Date.now() &&
+    Number.isSafeInteger(item.startsAt) && isInvite(item.student) && isInvite(item.teacher));
+} catch { /* Scheduled lessons can be created with a fresh browser profile. */ }
 let activeLesson = readSession("tc-teacher-session", item => typeof item.room === "string" &&
   typeof item.classId === "string" && typeof item.studentId === "string" &&
   isInvite(item.teacher) && isInvite(item.student));
@@ -87,6 +99,8 @@ function updateClassroom() {
   launchHelp.hidden = Boolean(activeLesson);
   startLesson.disabled = starting || !selected;
   setupButton.disabled = starting;
+  scheduleButton.hidden = Boolean(activeLesson);
+  scheduleButton.disabled = starting || !selected;
   copyClassroom.hidden = !activeLesson;
   endLesson.hidden = !activeLesson;
   classPicker.disabled = !current || Boolean(activeLesson);
@@ -100,50 +114,19 @@ function updateClassroom() {
   if (activeLesson) classroom.publishGoal(sameStudent && current?.students.length === 1 ? current.goal : null);
 }
 
-let startAfterSetup = false;
-const teacherKeyField = setupForm.elements.key;
-const setupError = find("#setup-error");
-const revealKey = find("#reveal-classroom-key");
-
-function showSetup(start = false, error = "", endpoint = classroomConfig?.endpoint || productionService) {
-  startAfterSetup = start;
-  setupForm.reset();
-  teacherKeyField.type = "password";
-  revealKey.textContent = "Show key";
-  setupError.textContent = error;
+setupButton.onclick = () => {
   setupForm.elements.endpoint.value = endpoint;
+  find("#setup-error").textContent = "";
   setup.showModal();
-}
-
-setupButton.onclick = () => showSetup();
-find("#cancel-setup").onclick = () => setup.close();
-setup.addEventListener("close", () => {
-  if (setup.open) return;
-  setupForm.reset();
-  teacherKeyField.type = "password";
-});
-revealKey.onclick = () => {
-  const reveal = teacherKeyField.type === "password";
-  teacherKeyField.type = reveal ? "text" : "password";
-  revealKey.textContent = reveal ? "Hide key" : "Show key";
 };
+find("#cancel-setup").onclick = () => setup.close();
 setupForm.onsubmit = event => {
   event.preventDefault();
   try {
-    const endpoint = serviceURL(setupForm.elements.endpoint.value);
-    const key = teacherKeyField.value.trim();
-    if (!key) throw new Error("Paste the teacher access key configured on this classroom service.");
-    if (!accessKeyPattern.test(key)) throw new Error("Check the key. It uses 32–256 letters, numbers, underscores, or hyphens.");
-    classroomConfig = { endpoint, key };
-    storeSession("tc-setup", classroomConfig);
-    setupForm.reset();
+    endpoint = serviceURL(setupForm.elements.endpoint.value);
+    storeSession("tc-service", { endpoint });
     setup.close();
-    if (startAfterSetup) void startLesson.onclick();
-    else lessonStatus.textContent = "Setup saved for this tab. Choose Start lesson to open the classroom.";
-  } catch (error) {
-    setupError.textContent = error.message;
-    teacherKeyField.focus();
-  }
+  } catch (error) { find("#setup-error").textContent = error.message; }
 };
 
 function joinClassroom() {
@@ -161,46 +144,40 @@ function joinClassroom() {
   classroom.join({ endpoint: activeLesson.endpoint, capability: activeLesson.teacher, room: activeLesson.room });
 }
 
+function activateLesson(lesson) {
+  notes.finish();
+  notes.reopen({ classId: lesson.classId, studentId: lesson.studentId });
+  activeLesson = lesson;
+  storeSession("tc-teacher-session", activeLesson);
+  lessonStatus.textContent = "Copy the invite to share this classroom with the student or parent.";
+  joinClassroom();
+}
+
 startLesson.onclick = async () => {
   const selected = selection();
-  if (!selected || starting) return;
-  if (!classroomConfig) return showSetup(true);
+  if (!selected || starting || activeLesson) return;
   starting = true;
-  startLesson.disabled = true;
-  setupButton.disabled = true;
+  updateClassroom();
   lessonStatus.textContent = "Starting classroom…";
+  const service = endpoint;
   try {
-    const { endpoint, key } = classroomConfig;
-    const invite = await classroomRequest(endpoint, "/classrooms", key);
+    const invite = await classroomRequest(service, "/classrooms");
     if (selected.classId !== current?.classId || selected.studentId !== selectedId) {
       throw new Error("The Rewards selection changed. Start the lesson again for the correct student.");
     }
-    notes.finish();
-    notes.reopen(selected);
-    activeLesson = { ...invite, ...selected, endpoint };
-    storeSession("tc-teacher-session", activeLesson);
-    lessonStatus.textContent = "Invite one student. The link is valid for eight hours.";
-    joinClassroom();
+    activateLesson({ ...invite, ...selected, endpoint: service });
   } catch (error) {
-    if (error.status === 401) {
-      const endpoint = classroomConfig.endpoint;
-      classroomConfig = null;
-      storeSession("tc-setup", null);
-      lessonStatus.textContent = "";
-      showSetup(true, "The classroom service rejected this key. Check the service URL and paste its teacher access key.", endpoint);
-    } else {
-      lessonStatus.textContent = error.message === "Failed to fetch"
-        ? "Cannot reach the classroom service. LiveKit Meet is available below." : error.message;
-    }
+    lessonStatus.textContent = error.message === "Failed to fetch"
+      ? "Cannot reach the classroom service. LiveKit Meet is available below." : error.message;
   } finally {
     starting = false;
     updateClassroom();
   }
 };
 
-copyClassroom.onclick = async () => {
+async function copyLessonInvite(lesson, anchor) {
   const invite = new URL("./student.html", location.href);
-  invite.hash = new URLSearchParams({ service: activeLesson.endpoint, invite: activeLesson.student }).toString();
+  invite.hash = new URLSearchParams({ service: lesson.endpoint, invite: lesson.student }).toString();
   try {
     await navigator.clipboard.writeText(invite.href);
     lessonStatus.textContent = "Student invite copied.";
@@ -208,12 +185,91 @@ copyClassroom.onclick = async () => {
     const input = document.createElement("input");
     input.readOnly = true;
     input.value = invite.href;
-    copyClassroom.after(input);
+    input.setAttribute("aria-label", "Student invite link");
+    anchor.after(input);
     input.select();
     input.addEventListener("blur", () => input.remove(), { once: true });
     lessonStatus.textContent = "Student invite selected. Copy it with your keyboard.";
   }
+}
+copyClassroom.onclick = () => copyLessonInvite(activeLesson, copyClassroom);
+
+function renderScheduled() {
+  scheduledList.replaceChildren();
+  for (const lesson of scheduled) {
+    const row = document.createElement("div");
+    const details = document.createElement("p");
+    details.textContent = `${lesson.name} · ${new Date(lesson.startsAt).toLocaleString()}`;
+    const copy = document.createElement("button");
+    copy.textContent = "Copy lesson invite";
+    copy.onclick = () => copyLessonInvite(lesson, copy);
+    const start = document.createElement("button");
+    start.textContent = "Start scheduled lesson";
+    start.onclick = () => {
+      try {
+        if (activeLesson || starting) throw new Error("Leave the current classroom before opening another.");
+        if (lesson.startsAt > Date.now()) throw new Error("This classroom opens at its scheduled time.");
+        if (lesson.expiresAt <= Date.now()) throw new Error("This lesson invite has expired.");
+        if (!current?.classes.some(group => group.id === lesson.classId)) throw new Error("The Rewards class is unavailable.");
+        if (current.classId !== lesson.classId) invoke("selectClass", lesson.classId);
+        if (!current.students.some(student => student.id === lesson.studentId)) throw new Error("The Rewards student is unavailable.");
+        selectedId = lesson.studentId;
+        activateLesson(lesson);
+        updateActions();
+      } catch (error) { lessonStatus.textContent = error.message; }
+    };
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.append(copy, start);
+    row.append(details, actions);
+    scheduledList.append(row);
+  }
+  scheduledPanel.hidden = !scheduled.length;
+}
+
+scheduleButton.onclick = () => {
+  scheduleForm.reset();
+  find("#schedule-error").textContent = "";
+  scheduleDialog.showModal();
 };
+find("#cancel-schedule").onclick = () => scheduleDialog.close();
+scheduleForm.onsubmit = async event => {
+  event.preventDefault();
+  const selected = selection();
+  const startsAt = new Date(scheduleForm.elements.starts.value).valueOf();
+  const errorText = find("#schedule-error");
+  if (!selected || starting) return;
+  if (!Number.isFinite(startsAt) || startsAt <= Date.now()) {
+    errorText.textContent = "Choose a future lesson time.";
+    return;
+  }
+  const name = current.students.find(student => student.id === selected.studentId).name;
+  const service = endpoint;
+  starting = true;
+  event.submitter.disabled = true;
+  updateClassroom();
+  try {
+    const invite = await classroomRequest(service, "/classrooms", { startsAt });
+    scheduled = scheduled.filter(item => item.expiresAt > Date.now());
+    scheduled.push({ ...invite, ...selected, name, endpoint: service });
+    scheduled.sort((a, b) => a.startsAt - b.startsAt);
+    renderScheduled();
+    scheduledPanel.open = true;
+    scheduleDialog.close();
+    try {
+      localStorage.setItem(scheduleStorage, JSON.stringify(scheduled));
+      lessonStatus.textContent = "Lesson scheduled. Copy its student invite below.";
+    } catch {
+      lessonStatus.textContent = "The lesson link is ready. This browser could not save it for later.";
+    }
+  } catch (error) { errorText.textContent = error.message; }
+  finally {
+    starting = false;
+    event.submitter.disabled = false;
+    updateClassroom();
+  }
+};
+renderScheduled();
 
 endLesson.onclick = () => {
   notes.finish();

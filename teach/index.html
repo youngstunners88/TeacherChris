@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Teaching room · Teacher Chris</title>
-  <link rel="stylesheet" href="./room.css?v=11">
-  <script type="module" src="./teacher-entry.js?v=11"></script>
+  <link rel="stylesheet" href="./room.css?v=12">
+  <script type="module" src="./teacher-entry.js?v=12"></script>
 </head>
 <body>
   <header>
@@ -30,16 +30,23 @@
   </dialog>
   <dialog id="classroom-setup" aria-labelledby="classroom-setup-title">
     <form id="classroom-setup-form" method="post">
-      <h2 id="classroom-setup-title">Classroom setup</h2>
+      <h2 id="classroom-setup-title">Classroom service settings</h2>
       <label>Classroom service URL <input name="endpoint" type="url" required autocomplete="off"></label>
-      <label>Teacher access key <input name="key" type="password" spellcheck="false" autocapitalize="none"
-        autocomplete="off" aria-describedby="classroom-key-help setup-error" autofocus></label>
-      <p id="classroom-key-help">Paste the teacher key set as CLASSROOM_ACCESS_KEY on this service.</p>
       <p id="setup-error" role="alert"></p>
       <div class="actions">
-        <button id="reveal-classroom-key" type="button">Show key</button>
         <button id="cancel-setup" type="button">Cancel</button>
-        <button type="submit">Save setup</button>
+        <button type="submit">Save service</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="schedule-lesson-dialog" aria-labelledby="schedule-lesson-title">
+    <form id="schedule-lesson-form" method="post">
+      <h2 id="schedule-lesson-title">Schedule lesson</h2>
+      <label>Starts <input name="starts" type="datetime-local" required></label>
+      <p id="schedule-error" role="alert"></p>
+      <div class="actions">
+        <button id="cancel-schedule" type="button">Cancel</button>
+        <button type="submit">Create lesson invite</button>
       </div>
     </form>
   </dialog>
@@ -48,14 +55,18 @@
     <section class="call" id="lesson-launch" aria-label="Start lesson">
       <div class="call-bar">
         <button id="start-lesson" type="button" aria-describedby="lesson-launch-help" disabled>Start lesson</button>
+        <button id="schedule-lesson" type="button" disabled>Schedule lesson</button>
         <button id="copy-classroom" type="button" hidden>Copy student invite</button>
         <button id="end-lesson" type="button" hidden>Leave classroom</button>
-        <button id="setup-classroom" type="button">Classroom setup</button>
         <span id="lesson-status" role="status"></span>
         <p id="lesson-meter" hidden></p>
       </div>
       <p id="lesson-launch-help">Prepare the whiteboard below. Select a Rewards student and choose Start lesson when you’re ready to share.</p>
     </section>
+    <details id="scheduled-lessons" hidden>
+      <summary>Scheduled lessons</summary>
+      <div id="scheduled-list"></div>
+    </details>
     <div id="classroom"></div>
     <details id="legacy-call">
       <summary>Video-only fallback (LiveKit Meet)</summary>
@@ -63,6 +74,7 @@
       <div class="call-bar">
         <strong>LiveKit Meet</strong>
         <button id="open-meet" type="button">Start a call</button>
+        <button id="setup-classroom" type="button">Classroom service settings</button>
         <button id="copy-invite" type="button" hidden>Copy invite</button>
         <a id="meet-link" target="_blank" rel="noopener noreferrer" hidden>Open call in a separate tab</a>
         <span id="call-status" role="status"></span>

@@ -1,4 +1,4 @@
-import { mountBoard } from "./board.js?v=11";
+import { mountBoard } from "./board.js?v=12";
 import { adjustableCamera } from "./classroom-tiles.js?v=11";
 
 export const productionService = "https://teacherchris-classroom.vercel.app";
@@ -69,21 +69,33 @@ async function responseObject(response) {
   throw new Error("The classroom service returned an invalid response.");
 }
 
-export async function classroomRequest(endpoint, path, capability) {
-  if (typeof capability !== "string" || !/^[\w.~-]{1,512}$/.test(capability)) {
-    throw new Error("The classroom key or invite is invalid.");
+export async function classroomRequest(endpoint, path, { capability, startsAt } = {}) {
+  const headers = {};
+  if (path === "/session") {
+    if (!isInvite(capability)) throw new Error("The classroom invite is invalid.");
+    headers.Authorization = "Bearer " + capability;
   }
+  if (startsAt !== undefined) headers["Content-Type"] = "application/json";
   const response = await fetch(serviceURL(endpoint) + path, {
-    method: "POST", headers: { Authorization: "Bearer " + capability },
+    method: "POST", headers, body: startsAt === undefined ? undefined : JSON.stringify({ startsAt }),
     credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12000),
   });
   if (response.status === 401) {
-    throw Object.assign(new Error("The classroom key or invitation has expired or is invalid."), { status: 401 });
+    throw new Error("The classroom invitation has expired or is invalid.");
+  }
+  if (response.status === 400) throw new Error("Choose a future lesson time.");
+  if (response.status === 425) {
+    const pending = await responseObject(response);
+    const time = new Date(pending.startsAt);
+    if (Number.isFinite(time.valueOf())) {
+      throw Object.assign(new Error(`Classroom opens ${time.toLocaleString()}.`), { startsAt: time.valueOf() });
+    }
   }
   if (!response.ok) throw new Error("The classroom service is unavailable.");
   const details = await responseObject(response);
   if (!roomPattern.test(details.room) || typeof details.room !== "string" ||
-    (path === "/classrooms" && (!isInvite(details.teacher) || !isInvite(details.student)))) {
+    (path === "/classrooms" && (!isInvite(details.teacher) || !isInvite(details.student) ||
+      !Number.isSafeInteger(details.startsAt) || !Number.isSafeInteger(details.expiresAt)))) {
     throw new Error("The classroom service returned an invalid response.");
   }
   return details;
@@ -112,6 +124,7 @@ export function mountClassroom(host, role) {
       ${role === "teacher" ? `
         <p data-preparation-note hidden>Prepare cards, notes, and worksheets here. Use Copy prepared board during class to share your work.</p>
         <button type="button" data-copy-prepared hidden>Copy prepared board</button>
+        <button type="button" data-save-class hidden>Save class whiteboards</button>
         <p data-preparation-status role="status"></p>` : ""}
       <div data-board></div>
     </section>`;
@@ -133,7 +146,7 @@ export function mountClassroom(host, role) {
   let delivery = { tail: Promise.resolve(), count: 0 };
   let needsSnapshot = false;
   let awaitingSnapshot = false;
-  let peerSync;
+  let peerSync, scheduledRetry;
   const otherRole = role === "teacher" ? "student" : "teacher";
 
   function send(topic, body) {
@@ -158,8 +171,12 @@ export function mountClassroom(host, role) {
   const board = mountBoard(find("[data-board]"), edits => send("tc.board", edits), role);
   const boardSection = find(".classroom-board");
   const copyPrepared = find("[data-copy-prepared]");
+  const saveClass = find("[data-save-class]");
   if (copyPrepared) copyPrepared.onclick = () => {
     find("[data-preparation-status]").textContent = board.copyPreparation();
+  };
+  if (saveClass) saveClass.onclick = () => {
+    find("[data-preparation-status]").textContent = board.saveToPreparation();
   };
 
   function sync(topic = "tc.board") {
@@ -312,13 +329,16 @@ export function mountClassroom(host, role) {
       find("[data-preparation-note]").hidden = false;
       find("[data-preparation-status]").textContent = "";
       copyPrepared.hidden = true;
+      saveClass.hidden = true;
       board.prepare();
     },
     worksheetTarget() {
       if (boardSection.hidden) return null;
       const boardRoom = roomId;
       const attempt = generation;
-      return (canvas, material) => boardRoom === roomId && attempt === generation && !boardSection.hidden &&
+      const revision = board.revision();
+      return (canvas, material) => boardRoom === roomId && attempt === generation &&
+        revision === board.revision() && !boardSection.hidden &&
         board.placeWorksheet(canvas, material);
     },
     setPageLoader: board.setPageLoader,
@@ -327,6 +347,7 @@ export function mountClassroom(host, role) {
       send("tc.goal", goal ?? null);
     },
     async join(credentials) {
+      clearTimeout(scheduledRetry);
       invitation = credentials;
       const attempt = ++generation;
       join.hidden = true;
@@ -335,12 +356,13 @@ export function mountClassroom(host, role) {
       find("[data-board-title]").textContent = "Shared whiteboard";
       if (copyPrepared) {
         copyPrepared.hidden = !roomId;
+        saveClass.hidden = !roomId;
         find("[data-preparation-note]").hidden = true;
         find("[data-preparation-status]").textContent = "";
       }
       message("Joining classroom…");
       try {
-        const details = await classroomRequest(credentials.endpoint, "/session", credentials.capability);
+        const details = await classroomRequest(credentials.endpoint, "/session", { capability: credentials.capability });
         if (details.role !== role || (credentials.room && credentials.room !== details.room) ||
             typeof details.token !== "string" || details.token.length > 8192 ||
             !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(details.token)) {
@@ -416,7 +438,7 @@ export function mountClassroom(host, role) {
         controls();
         message("Call connected.");
         boardSection.hidden = false;
-        if (copyPrepared) copyPrepared.hidden = false;
+        if (copyPrepared) copyPrepared.hidden = saveClass.hidden = false;
         syncPeer();
         return true;
       } catch (error) {
@@ -424,12 +446,21 @@ export function mountClassroom(host, role) {
         await api.disconnect(false);
         if (attempt !== generation) return false;
         join.hidden = false;
+        if (error.startsAt) {
+          message(error.message);
+          join.textContent = "Try to join now";
+          scheduledRetry = setTimeout(() => api.join(credentials),
+            Math.min(2_147_483_647, Math.max(250, error.startsAt - Date.now() + 500)));
+          return false;
+        }
         message(error.message?.startsWith("The classroom") || error.message === "The LiveKit client could not load."
           ? error.message : "Could not join the classroom. Check the connection and rejoin.");
         return false;
       }
     },
     async disconnect(reset = true) {
+      clearTimeout(scheduledRetry);
+      join.textContent = "Rejoin call";
       if (reset) {
         ++generation;
         roomId = undefined;

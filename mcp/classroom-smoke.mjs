@@ -7,17 +7,16 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const { LIVEKIT_BIN, LIVEKIT_CLIENT, REWARDS_SRC, CHROME_BIN = "/usr/bin/chromium",
-  CLASSROOM_SERVICE_URL, CLASSROOM_ACCESS_KEY_FILE } = process.env;
+  CLASSROOM_SERVICE_URL = "https://teacherchris-classroom.vercel.app" } = process.env;
 const deployed = process.env.DEPLOYED === "1";
-if (deployed && (!CLASSROOM_SERVICE_URL?.startsWith("https://") || !CLASSROOM_ACCESS_KEY_FILE)) {
-  throw new Error("Set CLASSROOM_SERVICE_URL and CLASSROOM_ACCESS_KEY_FILE for the live test.");
+if (deployed && !CLASSROOM_SERVICE_URL.startsWith("https://")) {
+  throw new Error("Use an HTTPS classroom service for the live test.");
 }
 if (!deployed && (!LIVEKIT_BIN || !LIVEKIT_CLIENT || !REWARDS_SRC)) {
   throw new Error("Set LIVEKIT_BIN, LIVEKIT_CLIENT and REWARDS_SRC for the local test.");
 }
 const origin = deployed ? "https://youngstunners88.github.io" : "http://127.0.0.1:8844";
 const tokenService = deployed ? CLASSROOM_SERVICE_URL.replace(/\/$/, "") : "http://127.0.0.1:8845";
-const accessKey = deployed ? (await readFile(CLASSROOM_ACCESS_KEY_FILE, "utf8")).trim() : "synthetic-classroom-smoke-test-key";
 const livekitURL = "ws://127.0.0.1:7880";
 const sdkURL = "https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js";
 const syntheticRoster = source => source.replace(/(name:\s*")[^"]+(")/g, '$1Synthetic Learner$2');
@@ -150,12 +149,14 @@ try {
     sfu = launchSFU();
     launch(process.execPath, [resolve(teacherRoot, "classroom/server.mjs")], {
       ...process.env, CLASSROOM_ORIGIN: origin, PORT: "8845", LIVEKIT_URL: livekitURL,
-      LIVEKIT_API_KEY: "devkey", LIVEKIT_API_SECRET: "secret", CLASSROOM_ACCESS_KEY: accessKey,
+      LIVEKIT_API_KEY: "devkey", LIVEKIT_API_SECRET: "secret",
     });
     await healthy("http://127.0.0.1:7880");
   }
-  const denied = await healthy(tokenService + "/classrooms", { method: "POST", headers: { Origin: origin } });
-  assert.equal(denied.status, 401);
+  const open = await healthy(tokenService + "/classrooms", { method: "POST", headers: { Origin: origin } });
+  assert.equal(open.status, 201);
+  const noInvite = await fetch(tokenService + "/session", { method: "POST", headers: { Origin: origin } });
+  assert.equal(noInvite.status, 401);
   const foreign = await fetch(tokenService + "/session", {
     method: "OPTIONS", headers: { Origin: "https://example.com", "Access-Control-Request-Method": "POST" },
   });
@@ -236,6 +237,24 @@ try {
   await materials.getByRole("button", { name: "Show page on whiteboard" }).click();
   await worksheet(teacher).waitFor();
   const firstWorksheet = await worksheet(teacher).getAttribute("href");
+  const nextWhiteboard = teacher.getByRole("button", { name: "Next whiteboard", exact: true });
+  const previousWhiteboard = teacher.getByRole("button", { name: "Previous whiteboard", exact: true });
+  const view = teacher.locator(".board-viewport");
+  await nextWhiteboard.click();
+  await displayed(teacher, "Whiteboard 2 of 2");
+  assert.equal(await worksheet(teacher).count(), 0);
+  assert.equal(await teacher.getByText("Private prepared card", { exact: true }).count(), 0);
+  await view.evaluate(element => {
+    element.scrollLeft = element.clientWidth * 1.2;
+    element.scrollTop = element.clientHeight * 1.2;
+  });
+  await put(teacher, "Notes in the lower-right workspace");
+  const distant = teacher.locator(".board-sheet text").filter({ hasText: "Notes in the lower-right" });
+  const location = await distant.evaluate(node => ({
+    x: Number(node.getAttribute("x")), y: Number(node.getAttribute("y")),
+  }));
+  assert.ok(location.x > 960 && location.y > 540);
+  await previousWhiteboard.click();
   await teacher.reload();
   await displayed(teacher, "Private prepared card");
   assert.equal(await worksheet(teacher).getAttribute("href"), firstWorksheet);
@@ -251,22 +270,28 @@ try {
   await rewards.getByLabel("First goal points").fill("10");
   await rewards.getByRole("button", { name: "Save", exact: true }).click();
   await teacher.locator("#full-rewards summary").click();
-  await teacher.getByRole("button", { name: "Classroom setup" }).click();
-  await teacher.getByLabel("Classroom service URL").fill(tokenService);
-  await teacher.getByLabel("Teacher access key").fill("short-key");
-  await teacher.getByRole("button", { name: "Save setup" }).click();
-  await teacher.getByText(/Check the key. It uses/).waitFor();
-  await teacher.getByRole("button", { name: "Show key" }).click();
-  assert.equal(await teacher.getByLabel("Teacher access key").getAttribute("type"), "text");
-  await teacher.getByRole("button", { name: "Hide key" }).click();
-  await teacher.getByLabel("Teacher access key").fill("synthetic-invalid-access-key-only-test");
-  await teacher.getByRole("button", { name: "Save setup" }).click();
+  if (!deployed || CLASSROOM_SERVICE_URL !== "https://teacherchris-classroom.vercel.app") {
+    await teacher.locator("#legacy-call summary").click();
+    await teacher.getByRole("button", { name: "Classroom service settings" }).click();
+    await teacher.getByLabel("Classroom service URL").fill(tokenService);
+    await teacher.getByRole("button", { name: "Save service" }).click();
+  }
+  await teacher.getByRole("button", { name: "Schedule lesson", exact: true }).click();
+  const startsAt = new Date(Date.now() + 10 * 60 * 1000);
+  const localDate = new Date(startsAt - startsAt.getTimezoneOffset() * 60 * 1000).toISOString().slice(0, 16);
+  await teacher.getByLabel("Starts", { exact: true }).fill(localDate);
+  await teacher.getByRole("button", { name: "Create lesson invite" }).click();
+  await teacher.getByRole("button", { name: "Copy lesson invite" }).click();
+  await displayed(teacher, "Student invite copied.");
+  const scheduledInvite = await teacher.evaluate(() => navigator.clipboard.readText());
+  const waiting = await student.context().newPage();
+  await waiting.goto(scheduledInvite);
+  await waiting.getByText(/^Classroom opens /).waitFor();
+  await waiting.close();
   await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
-  await teacher.getByText(/The classroom service rejected this key/).waitFor();
-  await teacher.getByLabel("Teacher access key").evaluate((input, key) => { input.value = key; }, accessKey);
-  await teacher.getByRole("button", { name: "Save setup" }).click();
   await displayed(teacher, "Call connected.");
-  console.log("Setup format feedback, rejected key, and retry passed.");
+  assert.equal(await teacher.getByLabel("Teacher access key").count(), 0);
+  console.log("One-click classroom start and scheduled invite waiting passed.");
   await teacher.getByRole("region", { name: "Whiteboard" }).waitFor();
   await teacher.getByText("Card tray", { exact: true }).waitFor();
   await ideasPanel.locator("summary").click();
@@ -288,6 +313,7 @@ try {
   await displayed(teacher, "Student invite copied.");
   const invite = await teacher.evaluate(() => navigator.clipboard.readText());
   assert.match(invite, /student\.html#service=/);
+  assert.notEqual(invite, scheduledInvite);
   assert.deepEqual([...new URLSearchParams(new URL(invite).hash.slice(1)).keys()], ["service", "invite"]);
   for (const value of [ideaTitle, ideaPrompt, ideaLink]) assert.ok(!decodeURIComponent(invite).includes(value));
   const beforeStudent = rewardsRequests;
@@ -308,10 +334,19 @@ try {
   await displayed(student, "Private prepared card");
   await worksheet(student).waitFor();
   assert.equal(await worksheet(student).getAttribute("href"), firstWorksheet);
+  await nextWhiteboard.click();
+  await displayed(student, "Whiteboard 2 of 2");
+  assert.equal(await worksheet(student).count(), 0);
+  await student.locator(".board-sheet").getByText("Notes in the lower-right", { exact: false })
+    .waitFor({ state: "attached" });
+  await put(teacher, "Saved on the second board only");
+  await previousWhiteboard.click();
+  await displayed(student, "Whiteboard 1 of 2");
+  assert.equal(await student.getByText("Saved on the second board only", { exact: true }).count(), 0);
   const draw = async (page, color) => {
     await page.getByRole("button", { name: "Pen", exact: true }).click();
     await page.getByLabel("Ink color").selectOption(color);
-    const sheet = page.locator(".board-sheet");
+    const sheet = page.locator(".board-viewport");
     await sheet.scrollIntoViewIfNeeded();
     const box = await sheet.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + 42);
@@ -323,8 +358,8 @@ try {
   await draw(teacher, "2");
   await ink(student).waitFor();
   assert.equal(await ink(student).getAttribute("stroke"), "#af4351");
-  const previous = teacher.getByRole("button", { name: "Previous page", exact: true });
-  const next = teacher.getByRole("button", { name: "Next page", exact: true });
+  const previous = teacher.getByRole("button", { name: "Previous PDF page", exact: true });
+  const next = teacher.getByRole("button", { name: "Next PDF page", exact: true });
   assert.ok(await previous.isDisabled());
   await next.click();
   await student.waitForFunction(first => {
@@ -347,20 +382,28 @@ try {
   await student.waitForFunction(() =>
     document.querySelector("[data-items] polyline")?.parentElement.getAttribute("transform")?.includes("scale(0.75)"));
   await size.fill("100");
-  await teacher.getByRole("button", { name: "Zoom in", exact: true }).click();
-  assert.equal(await teacher.locator("[data-zoom]").textContent(), "125%");
+  for (let clicks = 0; clicks < 6; clicks++) {
+    await teacher.getByRole("button", { name: "Zoom in", exact: true }).click();
+  }
+  assert.equal(await teacher.locator("[data-zoom]").textContent(), "800%");
   assert.equal(await student.locator("[data-zoom]").textContent(), "100%");
   assert.ok(await teacher.locator(".board-viewport").evaluate(element => element.scrollWidth > element.clientWidth));
-  await teacher.getByRole("button", { name: "Fit board" }).click();
+  await teacher.getByRole("button", { name: "Reset view" }).click();
   await next.click();
   await student.getByText("Page 2 of 2", { exact: true }).waitFor();
   assert.equal(await ink(student).count(), 0);
   await student.getByLabel("Ink color").selectOption("0");
-  console.log("Prepared board, PDF paging, page-specific ink, worksheet sizing, and local zoom passed.");
+  console.log("Multiple shared boards, expansive workspace, 800% zoom, and PDF paging with page-specific ink passed.");
   const studentKey = new URLSearchParams(new URL(invite).hash.slice(1)).get("invite");
-  assert.equal((await fetch(tokenService + "/classrooms", { method: "POST", headers: {
+  const studentSession = await fetch(tokenService + "/session", { method: "POST", headers: {
     Origin: origin, Authorization: "Bearer " + studentKey,
-  } })).status, 401);
+  } });
+  assert.equal(studentSession.status, 200);
+  const currentRoom = await studentSession.json();
+  assert.equal(currentRoom.role, "student");
+  const scheduledKey = new URLSearchParams(new URL(scheduledInvite).hash.slice(1)).get("invite");
+  const roomFromInvite = key => JSON.parse(Buffer.from(key.split(".")[0], "base64url")).room;
+  assert.notEqual(currentRoom.room, roomFromInvite(scheduledKey));
   console.log("One invite, student isolation, and late join passed.");
 
   await Promise.all([put(teacher, "Teacher concurrent"), put(student, "Student concurrent")]);
@@ -373,15 +416,15 @@ try {
   const card = teacher.locator("[data-tray] button").getByText("Movable image card");
   await card.scrollIntoViewIfNeeded();
   const cardBox = await card.boundingBox();
-  const board = await teacher.locator(".board-sheet").boundingBox();
+  const board = await teacher.locator(".board-viewport").boundingBox();
   await teacher.mouse.move(cardBox.x + 15, cardBox.y + 10);
   await teacher.mouse.down();
   await teacher.mouse.move(board.x + board.width * .42, board.y + board.height * .44, { steps: 10 });
   await teacher.mouse.up();
   await student.locator(".board-sheet text").filter({ hasText: "Movable image card" }).waitFor();
   await student.getByRole("button", { name: "Pen", exact: true }).click();
-  await student.locator(".board-sheet").scrollIntoViewIfNeeded();
-  const studentBoard = await student.locator(".board-sheet").boundingBox();
+  await student.locator(".board-viewport").scrollIntoViewIfNeeded();
+  const studentBoard = await student.locator(".board-viewport").boundingBox();
   await student.mouse.move(studentBoard.x + 25, studentBoard.y + 110);
   await student.mouse.down();
   await student.mouse.move(studentBoard.x + 140, studentBoard.y + 160, { steps: 15 });
@@ -404,8 +447,8 @@ try {
   await student.getByRole("button", { name: "Save board" }).click();
   assert.equal((await download).suggestedFilename(), "classroom-board.svg");
   const pen = await student.context().newCDPSession(student);
-  await student.locator(".board-sheet").scrollIntoViewIfNeeded();
-  const rect = await student.locator(".board-sheet").boundingBox();
+  await student.locator(".board-viewport").scrollIntoViewIfNeeded();
+  const rect = await student.locator(".board-viewport").boundingBox();
   const x = Math.round(rect.x + 45), y = Math.round(rect.y + 85);
   await pen.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
   await pen.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 45, y: y + 25 }] });
@@ -545,7 +588,13 @@ try {
   await teacher.getByLabel("Review and edit parent recap").fill("Reviewed synthetic recap");
   await teacher.getByRole("button", { name: "Copy reviewed recap" }).click();
   assert.equal(await teacher.evaluate(() => navigator.clipboard.readText()), "Reviewed synthetic recap");
+  await teacher.getByRole("button", { name: "Save class whiteboards" }).click();
+  await displayed(teacher, "Class whiteboards saved to your preparation area.");
   await teacher.getByRole("button", { name: "Leave classroom" }).click();
+  await displayed(teacher, "Whiteboard 3 of 4");
+  await nextWhiteboard.click();
+  await displayed(teacher, "Whiteboard 4 of 4");
+  await displayed(teacher, "Saved on the second board only");
   await teacher.getByRole("button", { name: "Start lesson", exact: true }).click();
   await displayed(teacher, "Call connected.");
   await teacher.getByText("Warm-up: Name three actions", { exact: false }).waitFor();

@@ -6,7 +6,7 @@ For repository boundaries and the next Teachers’ Chair integration, see [AGENT
 
 ## Run a shared lesson
 
-1. Select a Rewards class and student, then click **Start lesson**. Once connected, the whiteboard, tools, and card tray appear. Use **Copy student invite** to invite the student. The first use opens **Classroom setup** for the teacher's service URL and access key. Keep the invite within the lesson.
+1. Select a Rewards class and student and click **Start lesson**. Use **Copy student invite** to send that class's link to the student or parent. To make the link ahead of time, choose **Schedule lesson**, pick a start time, and copy the link from **Scheduled lessons**. Start the scheduled lesson from the same list.
 2. The student opens the link in their browser. Both participants can turn on their mic or camera, share or stop sharing a screen, and work on the same board. A presenter can hand over by stopping their share and asking the other participant to start. If screen capture is unavailable, either person can add a picture to the board.
 3. Pick **Pen** for handwriting, type a note, or add a teaching card to the tray. Drag a card onto the board and back, or use the selected-card button. Select and drag board items to move them. **Undo my edit** applies only to your edits that the other participant has not overwritten. **Save board** downloads an SVG of the visible board.
 4. Award **+1**, **+2**, **+3**, **+5**, or **Warning** in the teacher toolbar. A one-student Rewards class automatically selects that student and supplies their read-only dance-break meter. **Goal settings** opens Rewards' own settings. For a group roster, no individual dance-break meter is published.
@@ -30,18 +30,17 @@ GitHub Pages serves the classroom UI. The token service needs a separate Node.js
 | --- | --- |
 | `LIVEKIT_URL` | The project's HTTPS-protected WebSocket URL, beginning with `wss://` |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Server-side credentials for that project |
-| `CLASSROOM_ACCESS_KEY` | A random teacher key of at least 32 URL-safe characters. Generate one with `openssl rand -hex 32`. |
 | `CLASSROOM_ORIGIN` | Browser origin. Defaults to `https://youngstunners88.github.io`. |
 | `PORT`, `BIND_HOST` | Defaults to `8787`, `127.0.0.1`. Set the bind address for the hosting provider if needed. |
 
 For Vercel, connect this repository with `classroom` as the project root and set the production environment variables above. Vercel runs `classroom/server.mjs` as the service entry point. Store the API secret and teacher access key as production secrets. For a standalone Node host, run `node classroom/server.mjs` behind HTTPS. Forward the Authorization header through the proxy and omit it from request logs.
 
-Enter the token-service URL and its configured `CLASSROOM_ACCESS_KEY` under
-**Classroom setup**. If setup opens from **Start lesson**, saving the key starts
-the lesson. A rejected key returns you to setup to check the URL and key.
-A student opening an invite from another HTTPS service must review its address
-before joining. Share invitations only with the intended student. The classroom
-service is stateless and the invite can be used until it expires.
+The teaching room uses the published service by default. For a self-hosted
+service, open **Classroom service settings** under the video fallback and
+enter its URL. Starting or scheduling a lesson creates a new classroom with
+its own signed invite. The invite admits one student seat for eight hours
+from the start time. Scheduled invites open at the scheduled time. Keep the
+link within that lesson. Scheduled lessons are kept in the teacher's browser.
 
 ## Interaction references
 
@@ -101,16 +100,20 @@ save go through the existing Rewards Lesson Log and its configured sync.
 The teacher's whiteboard is available before **Start lesson**. Prepare cards,
 notes, and worksheets there. After starting the lesson, choose **Copy prepared
 board** to share the prepared items. The preparation board remains in your
-browser for future lessons.
+browser for future lessons. Use **Previous whiteboard** and **Next whiteboard**
+above the canvas to move between separate boards. **Next whiteboard** after the
+last board creates a new blank one. **Save class whiteboards** keeps a copy of
+the current class's boards in your preparation area.
 
 Open **Lesson materials** and upload PDFs or worksheet images (PNG, JPEG, WebP,
 or GIF) up to 25 MB per file. Select a file and, for a PDF, enter its page
-number. **Show page on whiteboard** displays that page. Use **Previous page**
-and **Next page** on the board to lead the class through the PDF. Pen strokes
+number. **Show page on whiteboard** displays that page. Use **Previous PDF page**
+and **Next PDF page** on the board to lead the class through the PDF. Pen strokes
 from either participant stay on the page where they were drawn. Reload a
 previously displayed PDF from **Lesson materials** to enable its page controls.
 Use **Worksheet size** to resize the shared page and its annotations, or
-**Zoom in**, **Pan**, and **Fit board** to change your own view. Use **Select**
+**Zoom in**, **Pan**, and **Reset view** to change your own view. Each board has
+space to scroll or pan down and sideways, and zoom goes up to 800%. Use **Select**
 and **Delete selected** to remove the displayed page. Export Word worksheets
 as PDFs before uploading.
 
@@ -142,13 +145,10 @@ REWARDS_SRC=/path/to/Rewards/src npm run test:classroom --prefix mcp
 This starts isolated Chromium profiles and a loopback LiveKit server using its
 development credentials. It disables Rewards sync and uses synthetic test data.
 
-To test the published classroom against its production service, pass the public
-service URL and the path to a private file containing the teacher access key.
+To test the published classroom against its production service, run:
 
 ```sh
-DEPLOYED=1 CLASSROOM_SERVICE_URL=https://your-classroom-service.example \
-CLASSROOM_ACCESS_KEY_FILE=/path/to/private/classroom-access-key \
-npm run test:classroom --prefix mcp
+DEPLOYED=1 npm run test:classroom --prefix mcp
 ```
 
 The deployed test uses isolated browser profiles, relabels the bundled Rewards

@@ -1,5 +1,9 @@
-const width = 960;
-const height = 540;
+const frameWidth = 960;
+const frameHeight = 540;
+const width = frameWidth * 4;
+const height = frameHeight * 5;
+const boardPagesLimit = 100;
+const zoomLevels = [100, 150, 225, 325, 475, 650, 800];
 const namespace = "http://www.w3.org/2000/svg";
 const palette = ["#223449", "#226c83", "#af4351", "#38704e"];
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -8,7 +12,8 @@ const imageLimit = 95000;
 const imageDimension = 420;
 export const worksheetDimension = 1600;
 const worksheetLimit = 300000;
-const worksheetId = "00000000-0000-4000-8000-000000000001";
+const deckId = "00000000-0000-4000-8001-000000000000";
+const worksheetId = page => `00000000-0000-4000-8000-${String(page).padStart(12, "0")}`;
 const preparationRoom = "preparation";
 const undoLimit = 100;
 const jpegPrefix = "data:image/jpeg;base64,";
@@ -23,6 +28,9 @@ const clamp = (value, max) => Math.max(0, Math.min(Math.round(value), max));
 const newer = (a, b) => !b || a.clock > b.clock || (a.clock === b.clock && a.actor > b.actor);
 const validSize = value => Number.isInteger(value) && value >= 50 && value <= 100;
 const pageKey = item => item?.materialId && `${item.materialId}:${item.page}`;
+const validBoard = page => Number.isInteger(page) && page >= 1 && page <= boardPagesLimit;
+const firstBoard = { page: 1, total: 1 };
+const boardOf = item => item.board ?? 1;
 
 function boundedJpeg(source, limit, dimension) {
   if (!label(source, limit) || !source.startsWith(jpegPrefix)) return false;
@@ -54,9 +62,13 @@ function cleanOperation(op) {
   const result = { id: op.id, actor: op.actor, clock: op.clock, item: null };
   if (op.item === null) return result;
   const item = op.item;
+  if (item?.kind === "deck" && op.id === deckId && validBoard(item.page) && validBoard(item.total) &&
+    item.page <= item.total) return { ...result, item: { kind: "deck", page: item.page, total: item.total } };
   if (!item || !number(item.x, width) || !number(item.y, height)) return null;
+  const board = boardOf(item);
+  if (!validBoard(board) || op.id === deckId) return null;
   const { kind, x, y } = item;
-  const base = { kind, x, y };
+  const base = { kind, x, y, board };
   if (kind === "ink" && palette.includes(item.color) && Array.isArray(item.points) &&
     item.points.length > 0 && item.points.length <= 1200 && item.points.every(point)) {
     result.item = { ...base, color: item.color, points: item.points };
@@ -72,9 +84,9 @@ function cleanOperation(op) {
   } else if (kind === "image" && number(item.h, 200) && item.h >= 10 &&
       boundedJpeg(item.source, imageLimit, imageDimension)) {
     result.item = { ...base, source: item.source, h: item.h };
-  } else if (kind === "worksheet" && op.id === worksheetId &&
+  } else if (kind === "worksheet" && op.id === worksheetId(board) &&
       boundedJpeg(item.source, worksheetLimit, worksheetDimension)) {
-    result.item = { kind, x: 0, y: 0, source: item.source };
+    result.item = { ...base, x: 0, y: 0, source: item.source };
     if (validSize(item.size)) result.item.size = item.size;
     if (typeof item.materialId === "string" && idPattern.test(item.materialId) &&
       Number.isInteger(item.page) && item.page >= 1 && Number.isInteger(item.pages) &&
@@ -100,13 +112,13 @@ function drawItem(item, worksheetSize = 100) {
     node.append(svgNode("polyline", { points: points.join(" "), fill: "none", stroke: item.color,
       "stroke-width": 4, "stroke-linejoin": "round", "stroke-linecap": "round" }));
     if (item.pageKey && item.size !== worksheetSize) {
-      node.setAttribute("transform", `translate(${width / 2} ${height / 2}) scale(${worksheetSize / item.size}) translate(${-width / 2} ${-height / 2})`);
+      node.setAttribute("transform", `translate(${frameWidth / 2} ${frameHeight / 2}) scale(${worksheetSize / item.size}) translate(${-frameWidth / 2} ${-frameHeight / 2})`);
     }
   } else if (kind === "worksheet") {
     const scale = (item.size ?? 100) / 100;
-    const w = (width - 32) * scale;
-    const h = (height - 32) * scale;
-    node.append(svgNode("image", { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h,
+    const w = (frameWidth - 32) * scale;
+    const h = (frameHeight - 32) * scale;
+    node.append(svgNode("image", { x: (frameWidth - w) / 2, y: (frameHeight - h) / 2, width: w, height: h,
       href: item.source, "aria-label": "Worksheet page" }));
   } else if (kind === "image") {
     node.append(svgNode("image", { x, y, width: 200, height: item.h, href: item.source }));
@@ -144,14 +156,14 @@ export function mountBoard(host, send, participantRole) {
       <div class="actions" aria-label="Whiteboard view">
         <button type="button" data-tool="pan" aria-pressed="false">Pan</button>
         <button type="button" data-zoom-out>Zoom out</button>
-        <button type="button" data-zoom-fit>Fit board</button>
+        <button type="button" data-zoom-fit>Reset view</button>
         <button type="button" data-zoom-in>Zoom in</button>
         <output data-zoom>100%</output>
       </div>
       <div class="actions" data-worksheet-controls hidden aria-label="Worksheet controls">
-        ${participantRole === "teacher" ? '<button type="button" data-prev>Previous page</button>' : ""}
+        ${participantRole === "teacher" ? '<button type="button" data-prev>Previous PDF page</button>' : ""}
         <output data-page aria-live="polite"></output>
-        ${participantRole === "teacher" ? '<button type="button" data-next>Next page</button><label>Worksheet size <input data-worksheet-size type="range" min="50" max="100" step="5" value="100"></label>' : ""}
+        ${participantRole === "teacher" ? '<button type="button" data-next>Next PDF page</button><label>Worksheet size <input data-worksheet-size type="range" min="50" max="100" step="5" value="100"></label>' : ""}
         <span role="status" data-page-status></span>
       </div>
       <form class="actions">
@@ -164,12 +176,17 @@ export function mountBoard(host, send, participantRole) {
         <button type="button" data-delete disabled>Delete selected</button>
       </div>
     </div>
+    <div class="actions board-pagination" aria-label="Whiteboard pages">
+      ${participantRole === "teacher" ? '<button type="button" data-board-prev>Previous whiteboard</button>' : ""}
+      <output data-board-page aria-live="polite">Whiteboard 1 of 1</output>
+      ${participantRole === "teacher" ? '<button type="button" data-board-next>Next whiteboard</button>' : ""}
+    </div>
     <div class="board-viewport" tabindex="0" aria-label="Scrollable whiteboard">
-    <svg class="board-sheet" viewBox="0 0 960 540" aria-label="Shared whiteboard">
+    <svg class="board-sheet" viewBox="0 0 ${width} ${height}" aria-label="Shared whiteboard">
       <defs><pattern id="paper-dots" width="24" height="24" patternUnits="userSpaceOnUse">
         <circle cx="12" cy="12" r="1" fill="#d2dce8"/>
       </pattern></defs>
-      <rect width="960" height="540" fill="#f8fbff"/><rect width="960" height="540" fill="url(#paper-dots)"/>
+      <rect width="${width}" height="${height}" fill="#f8fbff"/><rect width="${width}" height="${height}" fill="url(#paper-dots)"/>
       <g data-items></g><g data-preview></g>
     </svg></div>
     <div class="board-tray"><strong>Card tray</strong><div data-tray aria-label="Cards in tray"></div></div>
@@ -194,10 +211,27 @@ export function mountBoard(host, send, participantRole) {
   const edits = new Map();
   const history = [];
   let key, role, tool = "select", clock = 0, selected, gesture, revision = 0;
-  let zoom = 100, pageBusy = false, loadPage;
+  let zoomIndex = 0, pageBusy = false, loadPage, displayedBoard = 1;
   const preparationKey = `${cachePrefix}teacher:${preparationRoom}`;
-  const worksheet = () => edits.get(worksheetId)?.item;
-  const visible = item => item && (item.kind !== "ink" || item.pageKey === pageKey(worksheet()));
+  const deck = () => edits.get(deckId)?.item ?? firstBoard;
+  const currentWorksheetId = () => worksheetId(deck().page);
+  const worksheet = () => edits.get(currentWorksheetId())?.item;
+  const visible = item => item && item.kind !== "deck" && boardOf(item) === deck().page &&
+    (item.kind !== "ink" || item.pageKey === pageKey(worksheet()));
+  const previousBoard = find("[data-board-prev]");
+  const nextBoard = find("[data-board-next]");
+
+  function goToBoard(offset) {
+    const { page, total } = deck();
+    const target = page + offset;
+    if (!validBoard(target)) return;
+    change(deckId, { kind: "deck", page: target, total: Math.max(total, target) }, false);
+  }
+
+  if (previousBoard) {
+    previousBoard.onclick = () => goToBoard(-1);
+    nextBoard.onclick = () => goToBoard(1);
+  }
 
   function updateWorksheetControls() {
     const item = worksheet();
@@ -235,33 +269,33 @@ export function mountBoard(host, send, participantRole) {
     next.onclick = () => turnPage(1);
     sizeControl.onchange = () => {
       const item = worksheet();
-      if (item) change(worksheetId, { ...item, size: Number(sizeControl.value) });
+      if (item) change(currentWorksheetId(), { ...item, size: Number(sizeControl.value) });
     };
   }
 
-  function setZoom(value) {
+  function setZoom(index, resetView = false) {
     const x = (viewport.scrollLeft + viewport.clientWidth / 2) / Math.max(1, surface.clientWidth);
     const y = (viewport.scrollTop + viewport.clientHeight / 2) / Math.max(1, surface.clientHeight);
-    zoom = Math.max(100, Math.min(300, value));
-    surface.style.width = `${zoom}%`;
-    viewport.scrollLeft = x * surface.clientWidth - viewport.clientWidth / 2;
-    viewport.scrollTop = y * surface.clientHeight - viewport.clientHeight / 2;
+    zoomIndex = Math.max(0, Math.min(zoomLevels.length - 1, index));
+    const zoom = zoomLevels[zoomIndex];
+    surface.style.width = `${zoom * width / frameWidth}%`;
+    viewport.scrollLeft = resetView ? 0 : x * surface.clientWidth - viewport.clientWidth / 2;
+    viewport.scrollTop = resetView ? 0 : y * surface.clientHeight - viewport.clientHeight / 2;
     find("[data-zoom]").textContent = `${zoom}%`;
     find("[data-zoom-out]").disabled = zoom === 100;
-    find("[data-zoom-fit]").disabled = zoom === 100;
-    find("[data-zoom-in]").disabled = zoom === 300;
+    find("[data-zoom-in]").disabled = zoomIndex === zoomLevels.length - 1;
   }
 
-  find("[data-zoom-out]").onclick = () => setZoom(zoom - 25);
-  find("[data-zoom-in]").onclick = () => setZoom(zoom + 25);
-  find("[data-zoom-fit]").onclick = () => setZoom(100);
-  setZoom(100);
+  find("[data-zoom-out]").onclick = () => setZoom(zoomIndex - 1);
+  find("[data-zoom-in]").onclick = () => setZoom(zoomIndex + 1);
+  find("[data-zoom-fit]").onclick = () => setZoom(0, true);
+  setZoom(0, true);
 
   function updateControls() {
     const item = edits.get(selected)?.item;
     place.disabled = item?.kind !== "card";
     place.textContent = item?.tray ? "Move card to board" : "Return card to tray";
-    remove.disabled = !visible(item) || (selected === worksheetId && role !== "teacher");
+    remove.disabled = !visible(item) || (selected === currentWorksheetId() && role !== "teacher");
     undo.disabled = !history.some(({ op, before }) => edits.get(op.id) === op && visible(op.item || before));
     for (const button of host.querySelectorAll("[data-tool]")) {
       button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
@@ -270,10 +304,26 @@ export function mountBoard(host, send, participantRole) {
   }
 
   function render() {
+    const { page, total } = deck();
+    if (displayedBoard !== page) {
+      displayedBoard = page;
+      revision += 1;
+      selected = gesture = undefined;
+      preview.replaceChildren();
+      setZoom(0, true);
+      pageStatus.textContent = "";
+    }
+    find("[data-board-page]").textContent = `Whiteboard ${page} of ${total}`;
+    if (previousBoard) {
+      previousBoard.disabled = page === 1;
+      nextBoard.disabled = page === boardPagesLimit;
+      nextBoard.title = page === total ? "Create a blank whiteboard" : "Go to the next whiteboard";
+    }
     layer.replaceChildren();
     tray.replaceChildren();
+    const slot = currentWorksheetId();
     const ordered = [...edits.values()].sort((a, b) =>
-      Number(b.id === worksheetId) - Number(a.id === worksheetId) || a.id.localeCompare(b.id));
+      Number(b.id === slot) - Number(a.id === slot) || a.id.localeCompare(b.id));
     for (const { id, item } of ordered) {
       if (!visible(item)) continue;
       const node = item.tray ? document.createElement("button") : drawItem(item, worksheet()?.size);
@@ -348,7 +398,7 @@ export function mountBoard(host, send, participantRole) {
   function add(item) {
     selected = crypto.randomUUID();
     tool = "select";
-    return change(selected, item);
+    return change(selected, { ...item, board: deck().page });
   }
 
   function locationOf(event) {
@@ -385,7 +435,7 @@ export function mountBoard(host, send, participantRole) {
       selected = event.target.closest("[data-id]")?.dataset.id;
       const op = edits.get(selected);
       render();
-      if (!op?.item || selected === worksheetId) return;
+      if (!op?.item || selected === currentWorksheetId()) return;
       gesture = { op, start };
     }
     host.setPointerCapture(event.pointerId);
@@ -440,10 +490,10 @@ export function mountBoard(host, send, participantRole) {
     const [x, y] = locationOf(event);
     if (points) {
       if (strokePage !== pageKey(worksheet())) return;
-      change(crypto.randomUUID(), { kind: "ink", color, points, x: start[0], y: start[1],
+      change(crypto.randomUUID(), { kind: "ink", color, points, x: start[0], y: start[1], board: deck().page,
         ...(strokePage && { pageKey: strokePage, size }) });
     } else if (edits.get(op.id) === op && visible(op.item)) {
-      const rect = surface.getBoundingClientRect();
+      const rect = viewport.getBoundingClientRect();
       const onBoard = event.clientX >= rect.left && event.clientX <= rect.right &&
         event.clientY >= rect.top && event.clientY <= rect.bottom;
       const trayRect = tray.parentElement.getBoundingClientRect();
@@ -473,8 +523,9 @@ export function mountBoard(host, send, participantRole) {
     if (!text) return;
     const kind = event.submitter?.value === "card" ? "card" : "text";
     const offset = edits.size % 8;
-    const x = role === "student" ? 565 - offset * 15 : 28 + offset * 24;
-    const item = { kind, x, y: 28 + offset * 29,
+    const scale = width / surface.getBoundingClientRect().width;
+    const x = (role === "student" ? 280 - offset * 15 : 28 + offset * 24) + viewport.scrollLeft * scale;
+    const item = { kind, x: clamp(x, width - 355), y: clamp(28 + offset * 29 + viewport.scrollTop * scale, height - 160),
       text: text.slice(0, kind === "card" ? 90 : 180) };
     if (kind === "card") item.tray = true;
     add(item);
@@ -521,7 +572,9 @@ export function mountBoard(host, send, participantRole) {
       bitmap.close();
       const source = canvas.toDataURL("image/jpeg", .72);
       if (source.length > imageLimit) throw Error();
-      if (add({ kind: "image", x: role === "student" ? 610 : 60, y: 50,
+      const units = width / surface.getBoundingClientRect().width;
+      if (add({ kind: "image", x: clamp(viewport.scrollLeft * units + (role === "student" ? 340 : 60), width - 200),
+        y: clamp(viewport.scrollTop * units + 50, height - 200),
         h: Math.max(10, clamp(200 * canvas.height / canvas.width, 200)), source })) {
         status.textContent = "Image added.";
       }
@@ -540,7 +593,7 @@ export function mountBoard(host, send, participantRole) {
     const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "classroom-board.svg";
+    link.download = deck().page === 1 ? "classroom-board.svg" : `classroom-board-${deck().page}.svg`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   };
@@ -556,10 +609,12 @@ export function mountBoard(host, send, participantRole) {
     preview.replaceChildren();
     status.textContent = "";
     pageStatus.textContent = "";
+    setZoom(0, true);
   }
 
   return {
     setPageLoader(loader) { loadPage = loader; },
+    revision: () => revision,
     prepare() { this.open(preparationRoom, "teacher"); },
     copyPreparation() {
       let source;
@@ -576,13 +631,38 @@ export function mountBoard(host, send, participantRole) {
       send(additions);
       return "Prepared items copied to the shared whiteboard.";
     },
+    saveToPreparation() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(preparationKey));
+        const previous = Array.isArray(saved?.edits) ? saved.edits.map(cleanOperation).filter(Boolean) : [];
+        const oldDeck = previous.find(op => op.id === deckId)?.item;
+        const existing = previous.filter(op => op.id !== deckId && op.item);
+        const offset = existing.length || oldDeck?.total > 1 ? oldDeck?.total ?? 1 : 0;
+        const { page, total } = deck();
+        if (!validBoard(offset + total)) return "The preparation area is full.";
+        const additions = [...edits.values()].filter(op => op.id !== deckId && op.item).map(op => {
+          const board = boardOf(op.item) + offset;
+          return { ...op, id: op.item.kind === "worksheet" ? worksheetId(board) : crypto.randomUUID(),
+            item: { ...op.item, board } };
+        });
+        if (!additions.length && total === 1) return "The classroom whiteboard is empty.";
+        const savedEdits = [...existing, ...additions, { id: deckId, actor, clock: Date.now(),
+          item: { kind: "deck", page: offset + page, total: offset + total } }];
+        if (savedEdits.length > itemLimit || JSON.stringify(savedEdits).length > boardLimit) {
+          return "There is not enough space in preparation for these boards.";
+        }
+        localStorage.setItem(preparationKey, JSON.stringify({ updated: Date.now(), edits: savedEdits }));
+        return "Class whiteboards saved to your preparation area.";
+      } catch { return "This browser could not save the class whiteboards."; }
+    },
     placeWorksheet(canvas, material) {
       for (const quality of [.9, .8, .67, .48, .3]) {
         const source = canvas.toDataURL("image/jpeg", quality);
         if (source.length <= worksheetLimit) {
           const current = worksheet();
           const size = current?.materialId === material.materialId ? current.size ?? 100 : 100;
-          return Boolean(change(worksheetId, { kind: "worksheet", x: 0, y: 0, source, ...material, size }));
+          return Boolean(change(currentWorksheetId(), { kind: "worksheet", x: 0, y: 0,
+            board: deck().page, source, ...material, size }));
         }
       }
       return false;

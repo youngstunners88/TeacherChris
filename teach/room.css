@@ -58,9 +58,10 @@ iframe { display: block; width: 100%; border: 0; }
 #goal-settings { margin-top: .55rem; }
 .classroom-board { border: 1px solid var(--line); border-radius: .8rem; background: var(--surface); padding: .8rem; }
 .board-controls .actions, .call-bar .actions { margin-top: 0; align-items: center; }
+.board-pagination { align-items: center; margin: .4rem 0 .65rem; }
 .board-controls { display: grid; gap: .5rem; margin-bottom: .7rem; }
 .board-controls form input { flex: 1 1 15rem; min-width: 0; }
-.board-viewport { overflow: auto; max-height: min(75dvh, 52rem); border-radius: .5rem; }
+.board-viewport { overflow: scroll; max-height: min(70dvh, 44rem); border-radius: .5rem; }
 .board-sheet { display: block; width: 100%; border-radius: .5rem; touch-action: none; user-select: none; }
 .board-sheet [data-id] { cursor: grab; }
 .board-sheet.board-panning { touch-action: pan-x pan-y; cursor: grab; }
@@ -72,7 +73,8 @@ iframe { display: block; width: 100%; border: 0; }
 .board-tray button { touch-action: none; background: #ffedab; color: #223449; overflow-wrap: anywhere; text-align: left; }
 #classroom p:empty, #lesson-notes-content p:empty, #lesson-ideas-content p:empty,
 #lesson-materials-content p:empty, #setup-error:empty { display: none; }
-[data-preparation-note], [data-copy-prepared], [data-preparation-status] { margin: 0 0 .65rem; }
+[data-preparation-note], [data-copy-prepared], [data-save-class], [data-preparation-status] { margin: 0 0 .65rem; }
+#scheduled-list { padding: 0 1rem 1rem; }
 [data-share-status] { padding: 0 1rem .65rem; }
 .call-people, .presentation { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0 .65rem .65rem; }
 .call-people:empty { display: none; }

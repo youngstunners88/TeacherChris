@@ -1,5 +1,5 @@
 if (window.self === window.top) {
-  await import("./room.js?v=11");
+  await import("./room.js?v=12");
 } else {
   const link = document.createElement("a");
   link.href = new URL("./", location.href);
