@@ -71,7 +71,7 @@ iframe { display: block; width: 100%; border: 0; }
 .board-viewport { overflow: scroll; max-height: min(70dvh, 44rem); border-radius: .5rem; }
 .board-sheet { display: block; width: 100%; border-radius: .5rem; touch-action: none; user-select: none; }
 .board-sheet [data-id] { cursor: grab; }
-.board-sheet.board-panning { touch-action: pan-x pan-y; cursor: grab; }
+.board-sheet.board-panning { touch-action: none; cursor: grab; }
 .board-sheet .board-selected > :first-child { filter: drop-shadow(0 0 3px #167d9b); }
 .board-sheet [data-preview] { opacity: .7; pointer-events: none; }
 .board-tray { display: flex; align-items: baseline; padding: .55rem; gap: .7rem; margin-top: .55rem;
@@ -388,3 +388,11 @@ dialog::backdrop { background: rgb(3 4 12 / .72); backdrop-filter: blur(4px); }
 .arcade-answers [aria-label="Sentence order"], .arcade-answers [aria-label="Available words"] { padding: .3rem; }
 dialog { overflow-wrap: anywhere; }
 dialog :is(select, input:not([type=checkbox]):not([type=radio]):not([type=range])) { max-width: 100%; }
+
+/* Whiteboard navigation: visible, chunky scrollbars and arrow buttons. */
+.board-viewport { scrollbar-color: var(--accent) rgb(8 14 30 / .9); overscroll-behavior: contain; }
+.board-viewport::-webkit-scrollbar { width: 14px; height: 14px; }
+.board-viewport::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 7px; border: 3px solid #0a1426; }
+.board-viewport::-webkit-scrollbar-track, .board-viewport::-webkit-scrollbar-corner { background: #0a1426; }
+.board-sheet { cursor: grab; }
+[data-scroll] { min-width: 2.4rem; color: var(--accent); }

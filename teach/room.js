@@ -1,9 +1,9 @@
-import { avatarChoices } from "./greenroom.js?v=16";
-import { mountLessonServices } from "./lesson-services.js?v=16";
-import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=16";
-import { mountLessonNotes } from "./lesson-notes.js?v=16";
-import { mountLessonIdeas } from "./lesson-ideas.js?v=16";
-import { mountLessonMaterials } from "./lesson-materials.js?v=16";
+import { avatarChoices } from "./greenroom.js?v=18";
+import { mountLessonServices } from "./lesson-services.js?v=18";
+import { classroomRequest, isInvite, mountClassroom, productionService, serviceURL } from "./classroom.js?v=18";
+import { mountLessonNotes } from "./lesson-notes.js?v=18";
+import { mountLessonIdeas } from "./lesson-ideas.js?v=18";
+import { mountLessonMaterials } from "./lesson-materials.js?v=18";
 
 const find = selector => document.querySelector(selector);
 const frame = find("#rewards");

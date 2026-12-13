@@ -1,4 +1,4 @@
-import { isInvite, knownService, mountClassroom, serviceURL } from "./classroom.js?v=16";
+import { isInvite, knownService, mountClassroom, serviceURL } from "./classroom.js?v=18";
 
 const classroom = mountClassroom(document.querySelector("#classroom"), "student");
 const confirmation = document.querySelector("#invite-confirmation");
@@ -64,4 +64,4 @@ classroom.onGoal = displayGoal;
 window.addEventListener("hashchange", () => { if (location.hash) openInvite(); });
 openInvite();
 // Decorative command-center layer; the classroom works without it.
-import("./fx.js?v=16").then(fx => fx.mountFx("student")).catch(() => {});
+import("./fx.js?v=18").then(fx => fx.mountFx("student")).catch(() => {});

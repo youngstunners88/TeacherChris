@@ -159,6 +159,10 @@ export function mountBoard(host, send, participantRole, onPage = () => {}) {
         <button type="button" data-zoom-fit>Reset view</button>
         <button type="button" data-zoom-in>Zoom in</button>
         <output data-zoom>100%</output>
+        <button type="button" data-scroll="left" aria-label="Scroll board left">◀</button>
+        <button type="button" data-scroll="up" aria-label="Scroll board up">▲</button>
+        <button type="button" data-scroll="down" aria-label="Scroll board down">▼</button>
+        <button type="button" data-scroll="right" aria-label="Scroll board right">▶</button>
       </div>
       <div class="actions" data-worksheet-controls hidden aria-label="Worksheet controls">
         ${participantRole === "teacher" ? '<button type="button" data-prev>Previous PDF page</button>' : ""}
@@ -286,6 +290,13 @@ export function mountBoard(host, send, participantRole, onPage = () => {}) {
     find("[data-zoom-in]").disabled = zoomIndex === zoomLevels.length - 1;
   }
 
+  for (const button of host.querySelectorAll("[data-scroll]")) {
+    button.onclick = () => {
+      const dx = viewport.clientWidth * .6, dy = viewport.clientHeight * .6;
+      const [left, top] = { left: [-dx, 0], right: [dx, 0], up: [0, -dy], down: [0, dy] }[button.dataset.scroll];
+      viewport.scrollBy({ left, top, behavior: "smooth" });
+    };
+  }
   find("[data-zoom-out]").onclick = () => setZoom(zoomIndex - 1);
   find("[data-zoom-in]").onclick = () => setZoom(zoomIndex + 1);
   find("[data-zoom-fit]").onclick = () => setZoom(0, true);
@@ -418,15 +429,24 @@ export function mountBoard(host, send, participantRole, onPage = () => {}) {
     return move(item, item.x + (x - start[0]) * scale, item.y + (y - start[1]) * scale);
   }
 
+  function startPan(event) {
+    gesture = { pan: [event.clientX, event.clientY, viewport.scrollLeft, viewport.scrollTop] };
+    host.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
   surface.addEventListener("pointerdown", event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    if (tool === "pan") {
-      if (event.pointerType === "mouse") {
-        gesture = { pan: [event.clientX, event.clientY, viewport.scrollLeft, viewport.scrollTop] };
-        host.setPointerCapture(event.pointerId);
-        event.preventDefault();
+    if (!event.isPrimary || (event.button !== 0 && event.button !== 1)) return;
+    // Pan tool, middle mouse button, or dragging an empty spot / the worksheet
+    // page in Select mode moves the view, for mouse, pen and touch alike.
+    if (tool === "pan" || event.button === 1) return startPan(event);
+    if (tool === "select") {
+      const id = event.target.closest("[data-id]")?.dataset.id;
+      if (!id || id === currentWorksheetId()) {
+        selected = id;
+        render();
+        return startPan(event);
       }
-      return;
     }
     const start = locationOf(event);
     if (tool === "ink") {

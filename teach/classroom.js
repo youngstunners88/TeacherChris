@@ -1,8 +1,8 @@
-import { mountRecording } from "./recording.js?v=16";
-import { avatarChoices, mountGreenroom, mountInviteProfile } from "./greenroom.js?v=16";
-import { mountArcade } from "./arcade.js?v=16";
-import { mountBoard } from "./board.js?v=16";
-import { adjustableCamera } from "./classroom-tiles.js?v=16";
+import { mountRecording } from "./recording.js?v=18";
+import { avatarChoices, mountGreenroom, mountInviteProfile } from "./greenroom.js?v=18";
+import { mountArcade } from "./arcade.js?v=18";
+import { mountBoard } from "./board.js?v=18";
+import { adjustableCamera } from "./classroom-tiles.js?v=18";
 
 export const productionService = "https://teacherchris-classroom.vercel.app";
 const loopback = hostname => hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
