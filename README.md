@@ -2,6 +2,8 @@
 
 The [teaching room](https://youngstunners88.github.io/TeacherChris/teach/) pairs LiveKit with the existing Rewards toolbar. Use the browser profile you already use for Rewards on GitHub Pages.
 
+For repository boundaries and the next Teachers’ Chair integration, see [AGENTS.md](AGENTS.md).
+
 ## Run a shared lesson
 
 1. Select a Rewards class and student, then click **Start lesson** and **Copy student invite**. The first use opens **Classroom setup** for the teacher's service URL and access key. Keep the invite within the lesson.
